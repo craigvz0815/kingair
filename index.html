@@ -193,7 +193,12 @@ const ELEC={
   const rccb = s.batBus==='NORM';
   const batbus = rccb ? (liveC(ctr)&&ctr!=='BAT'?ctr:'BAT') : 'NONE';
   const gndops = s.batBus==='GND';
-  return {lGenOn,rGenOn,ties,batTie,ext,ctr,lgb,rgb,tfb,batbus,rccb,gndops,test,
+  // Which way is current actually moving? The battery SOURCES the centre bus when
+  // nothing else is online; as soon as a generator or external power is on, the
+  // flow reverses and the battery CHARGES.
+  const srcBat = ctr==='BAT';
+  const charging = liveC(ctr) && ctr!=='BAT';
+  return {lGenOn,rGenOn,ties,batTie,ext,ctr,lgb,rgb,tfb,batbus,rccb,gndops,test,srcBat,charging,
           startL:s.starter==='L'&&liveC(ctr), startR:s.starter==='R'&&liveC(ctr)};
  },
  cas(s){
@@ -224,14 +229,20 @@ const ELEC={
   return 'BAT BUS EMER OFF — the RCCB is open and the battery is isolated from the battery bus and dual-fed bus.';
  },
  info:{
+  gcu:['GENERATOR CONTROL UNIT (GCU)','One per generator, below the centre aisle floor. Holds bus voltage constant at 28.25 ±0.25 V through changes in engine speed and electrical load. It also limits generator output to 400 A during a cross-generator start so the 250 A current limiter does not open on transient surge, and it provides over-voltage and reverse-current protection.'],
+  lm:['LOADMETER','Reads generator output as a percentage of the 300 A rating. With the system normal, keep the two generator loads within 10% of each other — a split usually means a GCU or line contactor problem.'],
+  amm:['BATTERY AMMETER','Combined with the voltmeter on the overhead light control panel. Reads charge or discharge rate, +60 to −60 A. Battery charge current must be 10 A or less prior to takeoff to guarantee the published 30-minute duration after a dual generator failure.'],
+  diode:['ISOLATION DIODE','A one-way check valve for electricity — the triangle points in the direction current may flow. The three diodes feeding the triple-fed bus keep a fault on any one source from back-feeding the other two, which is what makes that bus the most survivable one on the airplane.'],
+  lim:['CURRENT LIMITER','A large slow-blow fuse. 250 A between each generator and its bus tie, 60 A on each triple-fed feed, 20 A from the dual-fed bus. Sized to ride through start transients but open on a genuine fault.'],
+  volt:['VOLTMETER / BUS SELECT','The VOLTMETER BUS SELECT switch lets you read any individual bus. This is how the GEN TIES and BUS SENSE tests are verified — ~28 V on each generator bus with ties open, ~24 V on the centre bus, and 0 V on the centre bus during the bus sense test.'],
   battery:['BATTERY','42 amp-hour sealed lead-acid, in the right wing center section in an air-cooled box. Used for engine starting and as the final redundant source after a dual generator failure. Charge current must be 10 A or less before takeoff to guarantee the published duration.'],
   lsg:['LEFT STARTER/GENERATOR','28 V, 300 A dual-purpose engine-driven unit. Motors the engine for start, then becomes the generator. Regulated output 28.25 ±0.25 V. Self-exciting — uses residual voltage for build-up, so it does not need the battery to generate.'],
   rsg:['RIGHT STARTER/GENERATOR','28 V, 300 A dual-purpose engine-driven unit. In GEN RESET the GCU builds voltage to 28 V with the line contactor open; releasing to ON closes the line contactor and puts the generator on its bus.'],
-  llc:['LEFT LINE CONTACTOR','Connects the left generator to the LEFT GEN BUS when the GEN switch is released from RESET to ON.'],
+  llc:['LEFT LINE CONTACTOR','A heavy contactor that connects the left generator to the LEFT GEN BUS. Holding the GEN switch to RESET builds generator voltage to 28 V with the contactor still OPEN; releasing to ON closes it and puts the generator on the bus — which is also what automatically closes both generator ties.'],
   rlc:['RIGHT LINE CONTACTOR','Connects the right generator to the RIGHT GEN BUS when the GEN switch is released from RESET to ON.'],
   lgt:['LEFT GEN BUS TIE + HED','Bus tie relay with a Hall effect device that senses current flowing FROM the center bus TO the left generator bus. It signals the tie to open above 275 A — isolating a faulted bus instead of dragging the whole system down.'],
-  rgt:['RIGHT GEN BUS TIE + HED','Same function on the right side. Sensors are disabled while a starter is selected so start transients do not trip the ties.'],
-  ctr:['CENTER BUS','The hub. Ties the generator buses and the battery together, and feeds both starter relays. Center bus voltage is the quick health check during the GEN TIES and BUS SENSE tests.'],
+  rgt:['RIGHT GEN BUS TIE + HED','Same function on the right side. Both tie sensors are disabled while a starter is selected, so the very large and very brief start current cannot trip the ties open in the middle of a cross-generator start.'],
+  ctr:['CENTER BUS','The hub of the whole system. It ties the two generator buses and the battery together and feeds both starter relays — every engine start draws through here. Centre bus voltage is the quick health check: about 24 V with the ties open, 0 V during the bus sense test, about 28 V normally.'],
   tfb:['TRIPLE-FED BUS','Fed three ways — from the battery and from each generator bus — through 60 A current limiters and isolation diodes. The diodes keep a fault on one source from back-feeding the others.'],
   batbus:['BATTERY BUS / DUAL-FED BUS','Powered through the RCCB when BAT BUS is NORM. Carries loads that must be alive with the airplane otherwise cold, such as the entry lights.'],
   rccb:['RCCB','Remote control circuit breaker acting as the battery bus contactor. BAT BUS NORM closes it; EMER OFF opens it and isolates the battery from the battery bus and dual-fed bus.'],
@@ -254,70 +265,80 @@ const ELEC={
   const T=(x,y,t,a)=>`<text class="lbl sm" x="${x}" y="${y}" text-anchor="${a||'middle'}">${t}</text>`;
   const lgc=col(c.lgb), rgc=col(c.rgb), cc=col(c.ctr), tc=col(c.tfb), bc=col(c.batbus);
   const on=x=>liveC(x);
-  return `<svg viewBox="0 0 1000 660" xmlns="http://www.w3.org/2000/svg">
+  return `<svg viewBox="0 0 1000 720" xmlns="http://www.w3.org/2000/svg">
   ${B('lsg',70,38,120,50,'L STARTER/','GENERATOR')}
   ${B('rsg',810,38,120,50,'R STARTER/','GENERATOR')}
   ${W('','M95,88 L95,178',c.lGenOn?lgc:col('NONE'),c.lGenOn)}
   ${B('llc',63,178,64,26,'L LC','')}
+  <g class="hot" data-i="lm"><circle class="box" cx="150" cy="140" r="13"/>${T(150,144,'A')}</g>
+  <line x1="108" y1="140" x2="137" y2="140" stroke="#3b4657" stroke-width="1.4"/>${T(150,170,'LOADMETER','middle')}
   ${W('','M95,204 L95,230',c.lGenOn?lgc:col('NONE'),c.lGenOn)}
   ${W('','M905,88 L905,178',c.rGenOn?rgc:col('NONE'),c.rGenOn)}
   ${B('rlc',873,178,64,26,'R LC','')}
+  <g class="hot" data-i="lm"><circle class="box" cx="850" cy="140" r="13"/>${T(850,144,'A')}</g>
+  <line x1="863" y1="140" x2="892" y2="140" stroke="#3b4657" stroke-width="1.4"/>${T(850,170,'LOADMETER','middle')}
   ${W('','M905,204 L905,230',c.rGenOn?rgc:col('NONE'),c.rGenOn)}
   ${W('','M165,88 L165,150 L270,150',c.startL?cc:col('NONE'),c.startL,true)}
-  ${B('lsr',270,136,72,28,'L STR RLY','')}
-  ${W('','M342,150 L440,150 L440,230',c.startL?cc:col('NONE'),c.startL,true)}
+  ${B('lsr',266,130,88,40,'L STARTER RLY','+ field sense')}
+  ${W('','M354,150 L440,150 L440,230',c.startL?cc:col('NONE'),c.startL,true)}
   ${W('','M835,88 L835,150 L730,150',c.startR?cc:col('NONE'),c.startR,true)}
-  ${B('rsr',658,136,72,28,'R STR RLY','')}
-  ${W('','M658,150 L560,150 L560,230',c.startR?cc:col('NONE'),c.startR,true)}
+  ${B('rsr',646,130,88,40,'R STARTER RLY','+ field sense')}
+  ${W('','M646,150 L560,150 L560,230',c.startR?cc:col('NONE'),c.startR,true)}
   <g class="hot" data-i="lgb">${bus('M55,230 L255,230',c.lgb)}${T(250,220,'LEFT GEN BUS','end')}</g>
   <g class="hot" data-i="ctr">${bus('M430,230 L570,230',c.ctr)}${T(500,220,'CENTER BUS')}</g>
   <g class="hot" data-i="rgb">${bus('M745,230 L945,230',c.rgb)}${T(750,220,'RIGHT GEN BUS','start')}</g>
-  ${W('','M255,230 L282,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)))}
+  ${W('','M255,230 L282,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)),!c.lGenOn)}
   <rect class="tag" x="282" y="221" width="26" height="18"/>${T(295,234,'250')}
-  ${W('','M308,230 L340,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)))}
+  ${W('','M308,230 L340,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)),!c.lGenOn)}
   ${B('lgt',340,217,74,26,c.ties?'L TIE ▬':'L TIE ⁄','')}
-  ${W('','M414,230 L430,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)))}
-  ${W('','M570,230 L586,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)))}
+  ${W('','M414,230 L430,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)),!c.lGenOn)}
+  ${W('','M570,230 L586,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)),c.rGenOn)}
   ${B('rgt',586,217,74,26,c.ties?'R TIE ▬':'R TIE ⁄','')}
-  ${W('','M660,230 L692,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)))}
+  ${W('','M660,230 L692,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)),c.rGenOn)}
   <rect class="tag" x="692" y="221" width="26" height="18"/>${T(705,234,'250')}
-  ${W('','M718,230 L745,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)))}
-  ${W('','M500,230 L500,286',c.batTie?(on(c.ctr)?cc:col('BAT')):col('NONE'),c.batTie)}
+  ${W('','M718,230 L745,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)),c.rGenOn)}
+  ${W('','M500,230 L500,286',c.batTie?(on(c.ctr)?cc:col('BAT')):col('NONE'),c.batTie,c.srcBat)}
   ${B('battie',462,286,76,28,'BAT TIE','275 HED')}
-  ${W('','M500,314 L500,352',c.batTie?(on(c.ctr)?cc:col('BAT')):col('NONE'),c.batTie)}
-  ${B('battery',450,398,100,44,'BATTERY','42 A·h')}
-  ${W('','M500,352 L500,398',col('BAT'),true)}
-  ${W('','M500,368 L612,368',s.bat==='ON'?col('BAT'):col('NONE'),s.bat==='ON')}
+  ${W('','M500,314 L500,352',c.batTie?(on(c.ctr)?cc:col('BAT')):col('NONE'),c.batTie,c.srcBat)}
+  ${B('battery',450,398,100,44,'BATTERY','42 A·h')}${B('amm',450,448,100,24,'AMMETER ±60 A','')}
+  ${W('','M500,352 L500,398',col('BAT'),true,!c.charging)}
+  ${W('','M500,368 L612,368',s.bat==='ON'?(c.charging?cc:col('BAT')):col('NONE'),s.bat==='ON',c.charging)}
   ${B('batrelay',624,354,78,28,'BAT RLY','')}
-  ${W('','M702,368 L740,368 L740,560',s.bat==='ON'?col('BAT'):col('NONE'),s.bat==='ON')}
+  ${W('','M702,368 L740,368 L740,560',s.bat==='ON'?(c.charging?cc:col('BAT')):col('NONE'),s.bat==='ON',c.charging)}
   ${W('','M500,368 L392,368',c.rccb||c.gndops?col('BAT'):col('NONE'),c.rccb||c.gndops)}
   ${B('rccb',318,354,74,28,'RCCB','')}
   ${W('','M318,368 L270,368 L270,392',c.rccb||c.gndops?bc:col('NONE'),c.rccb||c.gndops)}
-  <g class="hot" data-i="batbus">${bus('M90,392 L270,392',c.rccb?c.batbus:(c.gndops?'BAT':'NONE'))}${T(268,383,c.gndops?'BAT BUS (GND OPS)':'BAT BUS','end')}</g>
+  <g class="hot" data-i="batbus">${bus('M90,392 L270,392',c.rccb?c.batbus:(c.gndops?'BAT':'NONE'))}${T(196,383,c.gndops?'BAT BUS — GND OPS':'BAT BUS','start')}</g>
   ${W('','M110,392 L110,442',c.rccb?bc:col('NONE'),c.rccb)}
-  <g class="hot" data-i="batbus">${bus('M90,442 L270,442',c.rccb?c.batbus:'NONE')}${T(268,433,'DUAL-FED BUS','end')}</g>
+  <g class="hot" data-i="batbus">${bus('M90,442 L270,442',c.rccb?c.batbus:'NONE')}${T(180,433,'DUAL-FED BUS','start')}</g>
   ${W('','M150,392 L150,342',c.rccb?col('BAT'):col('NONE'),c.rccb)}
-  <rect class="tag" x="137" y="326" width="26" height="16"/>${T(150,338,'5A')}
-  <g class="hot" data-i="stby">${bus('M90,318 L250,318',c.rccb?'BAT':'NONE')}${T(248,309,'STBY DISP BATT BUS','end')}</g>
+  <rect class="tag" x="137" y="330" width="26" height="16"/>${T(150,342,'5A')}
+  <g class="hot" data-i="stby">${bus('M90,318 L250,318',c.rccb?'BAT':'NONE')}${T(172,309,'STBY DISP BUS','start')}</g>
   ${B('ext',826,354,112,30,'EXT PWR','RECEPTACLE')}
-  ${W('','M882,384 L882,424 L774,424',c.ext?col('EXT'):col('NONE'),c.ext,true)}
+  ${W('','M882,384 L882,424 L774,424',c.ext?col('EXT'):col('NONE'),c.ext)}
   ${B('ext',700,410,74,28,'EPR','')}
-  ${W('','M700,424 L664,424 L664,262 L570,262 L570,230',c.ext?col('EXT'):col('NONE'),c.ext,true)}
+  ${W('','M700,424 L664,424 L664,262 L570,262 L570,230',c.ext?col('EXT'):col('NONE'),c.ext)}
   ${W('','M150,230 L150,540',on(c.lgb)?lgc:col('NONE'),on(c.lgb))}
   <rect class="tag" x="137" y="470" width="26" height="16"/>${T(150,482,'60')}
-  ${W('','M850,230 L850,540',on(c.rgb)?rgc:col('NONE'),on(c.rgb))}
-  <rect class="tag" x="837" y="470" width="26" height="16"/>${T(850,482,'60')}
+  ${W('','M790,230 L790,540',on(c.rgb)?rgc:col('NONE'),on(c.rgb))}
+  <rect class="tag" x="777" y="470" width="26" height="16"/>${T(790,482,'60')}
   <rect class="tag" x="727" y="470" width="26" height="16"/>${T(740,482,'60')}
   ${W('','M300,442 L300,540',c.rccb?bc:col('NONE'),c.rccb)}
   <rect class="tag" x="287" y="486" width="26" height="16"/>${T(300,498,'20A')}
+  <g class="hot" data-i="diode"><path class="box" d="M138,516 L162,516 L150,538 Z"/></g>
+  <g class="hot" data-i="diode"><path class="box" d="M728,516 L752,516 L740,538 Z"/></g>
+  <g class="hot" data-i="diode"><path class="box" d="M778,516 L802,516 L790,538 Z"/></g>
+  ${T(184,532,'DIODE','start')}${T(722,532,'DIODE','end')}${T(812,532,'DIODE','start')}
   <g class="hot" data-i="tfb">${bus('M55,560 L945,560',c.tfb)}${T(340,551,'TRIPLE-FED BUS','start')}</g>
   ${W('','M150,540 L150,560',on(c.lgb)?lgc:col('NONE'),on(c.lgb))}
-  ${W('','M850,540 L850,560',on(c.rgb)?rgc:col('NONE'),on(c.rgb))}
+  ${W('','M790,540 L790,560',on(c.rgb)?rgc:col('NONE'),on(c.rgb))}
   ${W('','M300,540 L300,560',c.rccb?bc:col('NONE'),c.rccb)}
-  ${T(500,600,'ELECTRICAL LOADS')}
-  ${T(500,618,'Loads with duplicate functions are split across different buses','middle')}
-  ${T(95,30,'L GCU / FIELD','middle')}${T(905,30,'R GCU / FIELD','middle')}
-  ${T(500,648,'28 V DC · negative grounded to airframe · two 300 A starter/generators in parallel','middle')}
+  ${T(500,614,'ELECTRICAL LOADS')}
+  ${T(500,632,'Loads with duplicate functions — left and right landing lights, for example — are split across different buses','middle')}
+  ${B('gcu',66,2,128,26,'L GCU','')}${B('gcu',806,2,128,26,'R GCU','')}
+  ${T(500,664,'28 V DC · negative grounded to airframe · two 300 A starter/generators in parallel','middle')}
+  ${T(500,684,'250 A limiters protect the generator ties · 60 A limiters + diodes feed the triple-fed bus · HEDs open a tie above 275 A','middle')}
+  ${T(500,704,'Tap any component for detail','middle')}
   </svg>`;
  }
 };
@@ -430,35 +451,34 @@ const FUEL={
      (sub?`<text class="lbl sm" x="${x+w/2}" y="${y+h/2+11}" text-anchor="middle">${sub}</text>`:'')+`</g>`;};
    const fedThis=(k==='L'&&c.fedL)||(k==='R'&&c.fedR);
    const eng = o.supply || (fedThis&&c.xflow);
-   const out = dir>0;   // flow "outboard" = increasing x on the right side
    return `
    ${box('nac',120,240,112,60,k+' NACELLE','54 gal')}
    ${box('stby',124,306,104,26,'STBY PUMP '+(o.stby?'ON':'OFF'))}
    ${box('wing',380,240,180,66,k+' WING TANKS','190 gal main')}
-   ${F(`M${cx(380)},273 L${cx(232)},273`, FU, true, out)}
+   ${F(`M${cx(380)},273 L${cx(232)},273`, FU, true)}
    ${T(cx(306),264,'gravity feed')}
    ${box('aux',150,398,180,58,k+' AUX TANK', s[k.toLowerCase()+'Aux']==='FUEL'?'79.5 gal':'EMPTY')}
    ${box('jet',176,344,88,30,'JET PUMP')}
-   ${F(`M${cx(220)},398 L${cx(220)},374`, o.transfer?FU:D, o.transfer, true)}
-   ${F(`M${cx(220)},344 L${cx(220)},300`, o.transfer?FU:D, o.transfer, true)}
+   ${F(`M${cx(220)},398 L${cx(220)},374`, o.transfer?FU:D, o.transfer)}
+   ${F(`M${cx(220)},344 L${cx(220)},300`, o.transfer?FU:D, o.transfer)}
    ${box('mfv',290,344,96,30, o.motive?'MFV OPEN':'MFV CLOSED')}
-   ${F(`M${cx(290)},359 L${cx(264)},359`, o.motive?RT:D, o.motive, out)}
-   ${F(`M${cx(386)},359 L${cx(420)},359 L${cx(420)},214`, o.motive?RT:D, o.motive, !out)}
+   ${F(`M${cx(290)},359 L${cx(264)},359`, o.motive?RT:D, o.motive)}
+   ${F(`M${cx(386)},359 L${cx(420)},359 L${cx(420)},214`, o.motive?RT:D, o.motive, true)}
    ${T(cx(470),352,'motive flow')}
-   ${F(`M${cx(176)},240 L${cx(176)},200 L${cx(250)},200`, o.pressure?FU:D, o.pressure, !out)}
+   ${F(`M${cx(176)},240 L${cx(176)},200 L${cx(250)},200`, o.pressure?FU:D, o.pressure)}
    ${box('fw',250,186,72,28, o.fw?'F/W OPEN':'F/W SHUT')}
-   ${F(`M${cx(322)},200 L${cx(360)},200`, o.supply?FP:D, o.supply, !out)}
+   ${F(`M${cx(322)},200 L${cx(360)},200`, o.supply?FP:D, o.supply)}
    ${box('edb',360,186,80,28,'BOOST PMP')}
-   ${F(`M${cx(440)},200 L${cx(478)},200`, eng?FP:D, eng, !out)}
+   ${F(`M${cx(440)},200 L${cx(478)},200`, eng?FP:D, eng)}
    ${box('filt',478,186,74,28,'FILTER')}
-   ${F(`M${cx(552)},200 L${cx(590)},200`, eng?FP:D, eng, !out)}
+   ${F(`M${cx(552)},200 L${cx(590)},200`, eng?FP:D, eng)}
    ${box('heat',590,186,80,28,'FUEL HTR')}
-   ${F(`M${cx(670)},200 L${cx(706)},200`, eng?FP:D, eng, !out)}
+   ${F(`M${cx(670)},200 L${cx(706)},200`, eng?FP:D, eng)}
    ${box('fcu',706,178,96,44,'HP PUMP','+ FCU')}
-   ${F(`M${cx(802)},200 L${cx(852)},200`, eng?RT:D, eng, !out)}
+   ${F(`M${cx(802)},200 L${cx(852)},200`, eng?RT:D, eng)}
    ${T(cx(880),195,'nozzles')}
    ${T(cx(560),150, k==='L'?'LEFT ENGINE':'RIGHT ENGINE','lbl')}
-   ${F(`M${cx(120)},270 L${cx(70)},270 L${cx(70)},520`, c.xflow?XF:D, c.xflow, (s.xfeed==='L')===out)}`;
+   ${F(`M${cx(120)},270 L${cx(70)},270 L${cx(70)},520`, c.xflow?XF:D, c.xflow, s.xfeed===k)}`;
   };
   return `<svg viewBox="0 0 1800 580" xmlns="http://www.w3.org/2000/svg">
    ${T(900,26,'FUEL SYSTEM — a complete side each way, joined at the bottom by the crossfeed line','lbl')}
@@ -580,27 +600,27 @@ const PNEU={
    ${P('M286,560 L352,560',c.l?HP:D,c.l)}
    <g class="hot" data-i="cv"><rect class="box" x="352" y="547" width="56" height="26" rx="4"/>${T(380,564,'CV ▶')}</g>
    ${P('M408,560 L590,560',c.l?HP:D,c.l)}
-   ${P('M1020,560 L964,560',c.r?HP:D,c.r,true)}
+   ${P('M1020,560 L964,560',c.r?HP:D,c.r)}
    <g class="hot" data-i="pav"><rect class="box" x="894" y="546" width="70" height="28" rx="4"/>${T(929,564,s.rBleed==='OPEN'?'R PAV ▬':'R PAV ✕')}</g>
-   ${P('M894,560 L828,560',c.r?HP:D,c.r,true)}
+   ${P('M894,560 L828,560',c.r?HP:D,c.r)}
    <g class="hot" data-i="cv"><rect class="box" x="772" y="547" width="56" height="26" rx="4"/>${T(800,564,'◀ CV')}</g>
-   ${P('M772,560 L590,560',c.r?HP:D,c.r,true)}
-   ${P('M590,560 L590,470',hpc,c.hp,true)}
+   ${P('M772,560 L590,560',c.r?HP:D,c.r)}
+   ${P('M590,560 L590,470',hpc,c.hp)}
    <g class="hot" data-i="bd"><rect class="box" x="216" y="608" width="92" height="26" rx="4"/>${T(262,625,c.brake?'L BRK DI ▬':'L BRK DI ✕')}</g>
    ${P('M262,574 L262,608',c.brake?HP:D,c.brake)}
    <g class="hot" data-i="bd"><rect class="box" x="872" y="608" width="92" height="26" rx="4"/>${T(918,625,c.brake?'R BRK DI ▬':'R BRK DI ✕')}</g>
    ${P('M918,574 L918,608',c.brake?HP:D,c.brake)}
    ${T(590,600,'unregulated P3 tapped upstream of the regulator for brake deice','middle')}
    <g class="hot" data-i="reg18"><rect class="box" x="524" y="434" width="132" height="36" rx="5"/>${T(590,457,'18 PSI REGULATOR','middle','lbl')}</g>
-   ${P('M590,434 L590,300',rgc,c.reg,true)}
+   ${P('M590,434 L590,300',rgc,c.reg)}
    <g class="hot" data-i="defog"><rect class="box" x="330" y="400" width="130" height="30" rx="4"/>${T(395,420,'WINDOW DEFOG')}</g>
-   ${P('M524,452 L460,452 L460,430',c.defog?RG:D,c.defog,true)}
+   ${P('M524,452 L460,452 L460,430',c.defog?RG:D,c.defog)}
    <g class="hot" data-i="seal"><rect class="box" x="150" y="330" width="140" height="32" rx="4"/>${T(220,350,'DOOR SEAL 4 PSI')}</g>
-   ${P('M590,382 L220,382 L220,362',c.seal?RG:D,c.seal,true)}
+   ${P('M590,382 L220,382 L220,362',c.seal?RG:D,c.seal)}
    <g class="hot" data-i="fill"><rect class="box" x="150" y="252" width="140" height="32" rx="4"/>${T(220,272,'HYD FILL CAN')}</g>
-   ${P('M590,300 L220,300 L220,284',c.reg?RG:D,c.reg,true)}
+   ${P('M590,300 L220,300 L220,284',c.reg?RG:D,c.reg)}
    <g class="hot" data-i="hour"><rect class="box" x="150" y="176" width="140" height="32" rx="4"/>${T(220,196,'FLIGHT HOURMETER')}</g>
-   ${P('M590,224 L220,224 L220,208',c.hour?RG:D,c.hour,true)}
+   ${P('M590,224 L220,224 L220,208',c.hour?RG:D,c.hour)}
    ${T(400,216,s.wow==='AIR'?'right squat switch — in air':'on ground — hourmeter stopped','middle')}
    <g class="hot" data-i="ddv"><rect class="box" x="700" y="248" width="150" height="40" rx="5"/>${T(775,266,'DEICE DISTRIBUTOR','middle','lbl')}${T(775,281,'VALVE')}</g>
    ${P('M590,268 L700,268',c.reg?RG:D,c.reg)}
@@ -608,13 +628,13 @@ const PNEU={
    ${T(1010,266,'DEICE BOOTS','middle','lbl')}
    ${T(1010,282,c.boots?'inflating':(c.hold?'vacuum hold-down':'no air'),'middle')}
    <g class="hot" data-i="ej"><rect class="box" x="524" y="150" width="132" height="36" rx="5"/>${T(590,173,'EJECTOR','middle','lbl')}</g>
-   ${P('M590,224 L590,186',rgc,c.reg,true)}
+   ${P('M590,224 L590,186',rgc,c.reg)}
    ${P('M656,168 L760,168',c.reg?RG:D,c.reg)}
    ${T(830,150,'EXHAUST OVERBOARD','middle')}
-   ${P('M590,150 L590,96',vcc,c.vac,true)}
+   ${P('M590,150 L590,96',vcc,c.vac)}
    <g class="hot" data-i="vreg"><rect class="box" x="514" y="64" width="152" height="32" rx="4"/>${T(590,84,'VACUUM REGULATOR')}</g>
    ${P('M666,80 L775,80 L775,248',c.vac?VC:D,c.vac)}
-   ${P('M514,80 L360,80',c.vac?VC:D,c.vac,true)}
+   ${P('M514,80 L360,80',c.vac?VC:D,c.vac)}
    <g class="hot" data-i="press"><rect class="box" x="196" y="60" width="164" height="40" rx="5"/>${T(278,78,'PRESSURIZATION','middle','lbl')}${T(278,93,'CONTROL + OUTFLOW')}</g>
    <g class="hot" data-i="eva"><rect class="box" x="700" y="434" width="200" height="36" rx="5"/>
      ${T(800,451,'BLEED-AIR WARNING','middle','lbl')}${T(800,465,(c.leakL||c.leakR)?'PRESSURE LOST — WARNING':'EVA tubes at 18 psi')}</g>
@@ -718,7 +738,7 @@ const GEAR={
   const D='var(--dead)', RE='var(--retr)', EX='var(--extd)', MA='var(--man)', PN='var(--pneu)';
   const lineC = c.mode==='RETRACT'?RE : c.mode==='EXTEND'?EX : c.mode==='MANUAL'?MA : D;
   const act = c.mode!=='NONE';
-  const rev = c.mode==='RETRACT';
+  const rev = false; // supply direction is outward in both extension and retraction
   const gearY = c.gearDown?96 : c.gearUp?0 : 48;
   const gl=(x,label)=>`<g transform="translate(${x},392)">
      <line x1="0" y1="0" x2="0" y2="${gearY}" stroke="${c.gearDown?'#4ade80':(c.gearUp?'#8b98a9':'#ffc733')}" stroke-width="6" stroke-linecap="round"/>
@@ -728,7 +748,7 @@ const GEAR={
    ${T(590,24,'HYDRAULIC LANDING GEAR — electrically powered, hydraulically actuated','middle','lbl')}
    ${B('hand',40,64,170,42,'ALT EXT PUMP',c.manual?'PUMPING':'stowed')}
    ${B('res',40,120,170,42,'SECONDARY RES','manual extension only')}
-   ${P('M125,106 L125,120',c.manual?MA:D,c.manual)}
+   ${P('M125,106 L125,120',c.manual?MA:D,c.manual,true)}
    ${P('M210,85 L300,85 L300,196',c.manual?MA:D,c.manual)}
    ${B('res',340,60,180,42,'RESERVOIR','primary')}
    ${B('acc',340,116,180,42,'ACCUMULATOR','')}
@@ -741,9 +761,9 @@ const GEAR={
      ${T(520,277,c.mode==='RETRACT'?'UP solenoid energised':(c.mode==='EXTEND'?'DOWN solenoid energised':'both solenoids de-energised'),'middle')}</g>
    ${B('fill',840,196,180,42,'PNEU FILL CAN','pressure from bleed air')}
    ${P('M840,217 L740,217',PN,false)}
-   ${P('M520,288 L520,340',act?lineC:D,act,rev)}
-   ${P('M520,340 L170,340',act?lineC:D,act,rev)}
-   ${P('M520,340 L1010,340',act?lineC:D,act,!rev)}
+   ${P('M520,288 L520,340',act?lineC:D,act)}
+   ${P('M520,340 L170,340',act?lineC:D,act)}
+   ${P('M520,340 L1010,340',act?lineC:D,act)}
    ${B('main',90,356,160,36,'L MAIN ACTUATOR','')}
    ${B('nose',440,356,160,36,'NOSE ACTUATOR','')}
    ${B('main',930,356,160,36,'R MAIN ACTUATOR','')}
