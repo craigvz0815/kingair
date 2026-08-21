@@ -14,11 +14,11 @@
 :root{
   --bg:#0e1116; --panel:#161b22; --panel2:#1c2230; --line:#2b3444;
   --ink:#e6edf3; --dim:#8b98a9; --accent:#4aa3ff;
-  --bat:#e03131; --ext:#2f9e44; --rgen:#f2c500; --lgen:#3b6fe0; --both:#c9a227;
+  --bat:#e03131; --ext:#25c05a; --rgen:#ffc400; --lgen:#3b82f6; --both:#b06cf7;
   --dead:#3a4252;
   --fuel:#5bc8e8; --fuelp:#2196c9; --xfeed:#ff8a3d; --ret:#e03131; --vent:#a06cd5;
-  --hp:#e03131; --reg:#f8b4c0; --vac:#7d8794;
-  --retr:#f2c500; --extd:#2aa9e0; --man:#e03131; --pneu:#c8ccd4;
+  --hp:#e03131; --reg:#f8b4c0; --vac:#7d8794; --envir:#f5c518;
+  --stby:#ff7ab8; --retr:#f2c500; --extd:#2aa9e0; --man:#e03131; --pneu:#c8ccd4;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);
@@ -79,7 +79,7 @@ svg{width:100%;height:auto;display:block;touch-action:manipulation}
 .wire{stroke-width:4.5;fill:none;stroke-linecap:round;transition:stroke .25s,opacity .25s}
 .pipe{stroke-width:7;fill:none;stroke-linecap:round;transition:stroke .25s,opacity .25s}
 .dead{stroke:var(--dead)}
-.flow{stroke-dasharray:14 16;animation:mv 1s linear infinite}
+.flow{stroke-dasharray:19 11;animation:mv 1s linear infinite}
 .flow.rev{animation:mvr 1s linear infinite}
 .flow.slow{animation-duration:1.8s}
 @keyframes mv{to{stroke-dashoffset:-30}}
@@ -127,16 +127,16 @@ footer{padding:16px 20px;color:var(--dim);font-size:11.5px;border-top:1px solid 
 </footer>
 <script>
 /* ============ SYSTEM 1 — ELECTRICAL POWER (Ch 2) ============ */
-const SRC={L:'var(--lgen)',R:'var(--rgen)',BOTH:'var(--both)',BAT:'var(--bat)',EXT:'var(--ext)',NONE:'var(--dead)'};
+const SRC={L:'var(--lgen)',R:'var(--rgen)',BOTH:'var(--both)',BAT:'var(--bat)',EXT:'var(--ext)',STBY:'var(--stby)',NONE:'var(--dead)'};
 const col=s=>SRC[s]||SRC.NONE;
 const liveC=s=>s&&s!=='NONE';
 
 const ELEC={
  id:'elec', label:'Electrical',
  legend:[['var(--bat)','Battery power'],['var(--ext)','External power'],['var(--lgen)','Left generator'],
-         ['var(--rgen)','Right generator'],['var(--both)','Generators paralleled'],['var(--dead)','Unpowered']],
+         ['var(--rgen)','Right generator'],['var(--both)','Generators paralleled'],['var(--stby)','Standby display power'],['var(--dead)','Unpowered']],
  defaults:{batBus:'NORM',bat:'OFF',lEng:'OFF',rEng:'OFF',lGen:'OFF',rGen:'OFF',
-           starter:'NONE',genTies:'NORM',busSense:'NORM',extPwr:'OFF'},
+           starter:'NONE',genTies:'NORM',busSense:'NORM',extPwr:'OFF',fault:'NONE'},
  controls:[
   {k:'batBus',l:'BAT BUS',o:[['NORM','NORM'],['GND','GND OPS'],['EMER','EMER OFF']]},
   {k:'bat',l:'BAT',o:[['ON','ON'],['OFF','OFF']]},
@@ -147,11 +147,12 @@ const ELEC={
   {k:'rGen',l:'R GEN',o:[['ON','ON'],['OFF','OFF']]},
   {k:'starter',l:'START SW',o:[['L','L'],['NONE','OFF'],['R','R']]},
   {k:'genTies',l:'GEN TIES',o:[['MAN','MAN CLOSE'],['NORM','NORM'],['OPEN','OPEN']]},
-  {k:'busSense',l:'BUS SENSE',o:[['NORM','NORM'],['TEST','TEST']]}
+  {k:'busSense',l:'BUS SENSE',o:[['NORM','NORM'],['TEST','TEST']]},
+  {k:'fault',l:'BUS FAULT',o:[['NONE','NONE'],['TFB','TRIPLE-FED'],['CTR','CENTER'],['LGB','L GEN BUS']]}
  ],
  scenarios:[
   {n:'Fig 2-18 · Powering the battery bus',s:{batBus:'NORM',bat:'OFF',lEng:'OFF',rEng:'OFF',lGen:'OFF',rGen:'OFF',starter:'NONE',extPwr:'OFF',genTies:'NORM',busSense:'NORM'},
-   t:'BAT BUS switch NORM closes the remote control circuit breaker (RCCB), applying battery power to the BATTERY BUS and DUAL-FED BUS only. This is the normal parked position — it powers items like the entry lights. Everything else stays cold.'},
+   t:'BAT BUS switch NORM closes the remote control circuit breaker (RCCB), applying battery power to the BATTERY BUS and, through an isolation diode, the DUAL-FED BUS. Note where it stops: the diode under the dual-fed bus points UP, so the dual-fed bus cannot back-feed the triple-fed bus through the 20 A breaker. The triple-fed bus stays dark. This is the normal parked position — it powers items like the entry lights.'},
   {n:'Fig 2-19 · Ground ops',s:{batBus:'GND',bat:'OFF'},
    t:'BAT BUS to GND OPS supplies battery power to PFD1, COM1, CCP1, MKP and the cockpit audio systems only — enough to plan and get a clearance without bringing the whole airplane alive.'},
   {n:'Fig 2-20 · Battery ON',s:{batBus:'NORM',bat:'ON',lEng:'OFF',rEng:'OFF',lGen:'OFF',rGen:'OFF',starter:'NONE',extPwr:'OFF',genTies:'NORM'},
@@ -161,54 +162,113 @@ const ELEC={
   {n:'Fig 2-22 · Cross-generator start',s:{bat:'ON',rEng:'RUN',rGen:'ON',starter:'L',lEng:'OFF',lGen:'OFF',genTies:'NORM',extPwr:'OFF'},
    t:'Right generator online closes the gen ties automatically, so the left engine is started on battery PLUS the running generator. The operating GCU limits output to 400 A so the 250 A current limiter does not open, and bus tie sensors are disabled while a starter is selected.'},
   {n:'Fig 2-23 · Both generators on',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'ON',rGen:'ON',starter:'NONE',genTies:'NORM',busSense:'NORM',extPwr:'OFF'},
-   t:'Each generator feeds its own generator bus, which feeds the center bus, the triple-fed bus, the battery bus and the battery. The triple-fed bus is fed from the battery and both generator buses through 60 A limiters and diodes for fault isolation. Keep generator loads within 10% of each other.'},
+   t:'Both generators online with the ties closed puts the whole distribution system at one potential -- the manual colours every bus as PARALLELED rather than left or right. Each generator feeds its own generator bus, which feeds the center bus, the triple-fed bus, the battery bus and the battery. The triple-fed bus is fed from the battery and both generator buses through 60 A limiters and diodes for fault isolation. Keep generator loads within 10% of each other.'},
   {n:'Fig 2-24 · GEN TIES test — OPEN',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'ON',rGen:'ON',genTies:'OPEN',busSense:'NORM'},
-   t:'GEN TIES to OPEN opens both generator bus tie relays. Expect ~28 V on each generator bus, ~24 V on the center bus, and the amber L-R Gen Tie Open message. Return the switch to NORM and the message clears.'},
+   t:'GEN TIES to OPEN splits the system. Each generator bus now shows its own colour -- left blue, right yellow -- while the centre section drops to the battery at ~24 V. Watch the DUAL-FED BUS: it stays at generator potential, because the 28 V triple-fed bus below reverse-biases the diode from the 24 V battery bus and feeds it from underneath. Expect ~28 V on each generator bus, ~24 V on the centre bus, and the amber L-R Gen Tie Open message.'},
   {n:'Fig 2-25 · Bus sense test',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'ON',rGen:'ON',genTies:'NORM',busSense:'TEST'},
    t:'BUS SENSE to TEST sends voltage to both generator bus tie relays and the battery bus tie relay, simulating an overcurrent signal from the Hall effect devices. All three relays should open — center bus voltage goes to 0 with L-R Gen Tie Open and Battery Tie Open displayed.'},
   {n:'Fig 2-27 · External power',s:{extPwr:'ON',bat:'ON',lEng:'OFF',rEng:'OFF',lGen:'OFF',rGen:'OFF',starter:'NONE',genTies:'NORM',busSense:'NORM'},
-   t:'External power comes in through the external power relay to the center bus, then out to the rest of the distribution system. Leave the battery ON so the external unit is not the only source, and monitor for overvoltage.'},
+   t:'External power flows through the external power relay to the CENTER BUS. 28 volts is detected there, which CLOSES the generator bus tie relays -- so external power reaches the left and right generator buses, the standby display battery and bus, the triple-fed bus, the dual-fed bus and the battery bus, and it charges the battery. Set the unit to 28.0-28.4 V; it must supply up to 1,000 A momentarily and 300 A continuously for a start.'},
+  {n:'Fig 2-28 · Triple-fed bus isolated',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'ON',rGen:'ON',genTies:'NORM',busSense:'NORM',extPwr:'OFF',fault:'TFB'},
+   t:'A fault on the triple-fed bus opens all three 60 A current limiters at once — the bus is isolated and goes dark while everything above it stays paralleled. Now look at the CAS panel: it is empty. The manual is explicit that a triple-fed bus fault has NO associated CAS message, which is why you find one by noticing what stopped working and by checking bus voltages, not by waiting to be told. The other thing to watch is the DUAL-FED BUS: with the triple-fed bus dead it can no longer be fed from below, so it reverts to its feed from the BATTERY BUS above — the reverse of the normal in-flight case.'},
+  {n:'Fig 2-29 · Center bus isolated',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'ON',rGen:'ON',genTies:'NORM',busSense:'NORM',extPwr:'OFF',fault:'CTR'},
+   t:'A shorted centre bus. Both 250 A current limiters open and the battery bus tie HED trips, cutting the fault off from all three sources — note the GEN TIES are still CLOSED; it is the limiters that opened. The system splits into three islands: left generator bus on the left generator (blue), right on the right (yellow), battery bus on the battery (red). The triple-fed bus is still fed all three ways, so it alone shows paralleled. The only CAS message is Battery Tie Open. The manual\'s procedure: if centre bus voltage is 0, open the GEN TIES and pull the LANDING GEAR RELAY breaker — because operating the gear closes the battery bus tie, overriding bus protection and dumping the battery into the fault. The gear will then have to be extended manually.'},
+  {n:'Fig 2-30 · Left generator bus isolated',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'OFF',rGen:'ON',genTies:'NORM',busSense:'NORM',extPwr:'OFF',fault:'LGB'},
+   t:'A fault on the left generator bus. The left tie HED opens and the left generator is taken offline, so the bus is dead and the whole airplane runs on the right generator — everything downstream turns yellow. Two amber messages: L DC Generator and L Gen Tie Open. Watch the STANDBY DISPLAY BATTERY BUS turn pink: it is fed from the LEFT GEN BUS, so when that bus dies the standby bus falls back on its own dedicated battery and the standby display stays alive. With the paralleling circuit open the loadmeters need NOT be within 10% of each other — what matters is that neither exceeds 100%.'},
+  {n:'Fig 2-31 · Right generator on',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'OFF',rGen:'ON',genTies:'NORM',busSense:'NORM',extPwr:'OFF',fault:'NONE'},
+   t:'The left generator failed to reset and has been turned off, but its bus and tie are healthy. Compare this with the previous figure: here the left gen tie stays CLOSED, so the left generator bus is back-fed from the centre bus and the entire system — including the standby display bus — is yellow, on the right generator alone. One message: L DC Generator. Monitor the operative loadmeter so it does not exceed 100%, shedding non-essential equipment as required.'},
   {n:'Fig 2-32 · Dual generator failure',s:{bat:'ON',lEng:'RUN',rEng:'RUN',lGen:'OFF',rGen:'OFF',starter:'NONE',genTies:'NORM',busSense:'NORM',extPwr:'OFF'},
-   t:'Both generators offline: the battery is the only source. With the load shed to the equipment listed as continuous in the manual, battery duration is roughly 30 minutes. Battery charge current must be 10 A or less prior to takeoff to guarantee that duration.'}
+   t:'Both generators offline: the red L-R DC Generator warning displays and the battery is the only source. Below about 28 volts both generator bus ties open automatically to load-shed and reduce battery discharge — hence L-R Gen Tie Open alongside it. With 0 volts on the left generator bus the standby display reverts to its own battery (pink). With the load shed to the equipment listed as continuous in the manual, battery duration is roughly 30 minutes, and battery charge current must be 10 A or less prior to takeoff to guarantee it.'}
  ],
  solve(s){
-  const lGenOn=s.lEng==='RUN'&&s.lGen==='ON', rGenOn=s.rEng==='RUN'&&s.rGen==='ON';
+  // ---- Bus faults (Figs 2-28 to 2-30) ----------------------------------
+  // A faulted bus is a short. The protective devices that clear it are drawn
+  // in the manual as OPEN, and which ones open is specific to each fault:
+  //   TFB  all three 60 A limiters open, isolating the triple-fed bus.
+  //        The manual is explicit that this produces NO CAS message.
+  //   CTR  both 250 A limiters open AND the battery bus tie HED trips, so the
+  //        centre bus is cut off from all three sources. Ties stay closed --
+  //        Fig 2-29 is titled "GEN TIES Closed" -- the limiters are what open.
+  //   LGB  the left gen tie HED trips and the left generator is taken offline,
+  //        leaving the left gen bus dead and the standby bus on its own battery.
+  const fTFB = s.fault==='TFB', fCTR = s.fault==='CTR', fLGB = s.fault==='LGB';
+  const lGenOn=s.lEng==='RUN'&&s.lGen==='ON'&&!fLGB, rGenOn=s.rEng==='RUN'&&s.rGen==='ON';
   const test=s.busSense==='TEST';
-  let ties = s.genTies!=='OPEN' && !test && (s.genTies==='MAN' || lGenOn || rGenOn);
-  if(s.starter!=='NONE') ties = ties || (lGenOn||rGenOn); // sensors disabled during start
-  const batTie = s.bat==='ON' && !test;
   const ext = s.extPwr==='ON';
+  // Per the manual: the generator bus tie relays close when 28 V is DETECTED --
+  // from a generator or from external power. The battery alone sits below that
+  // threshold, which is why the generator buses stay dark on battery only.
+  const hi28 = lGenOn || rGenOn || ext;
+  const ties = s.genTies!=='OPEN' && !test && (s.genTies==='MAN' || hi28);
+  const batTie = s.bat==='ON' && !test && !fCTR;
+  // Does current actually cross between a generator bus and the centre bus?
+  // The tie relay being closed is not sufficient -- the 250 A limiter in series
+  // with it must also be intact, and the left tie itself opens on an LGB fault.
+  const lLink = ties && !fCTR && !fLGB;
+  const rLink = ties && !fCTR;
   let ctr='NONE';
-  if(lGenOn&&rGenOn&&ties) ctr='BOTH';
+  if(fCTR) ctr='NONE';
+  else if(lGenOn&&rGenOn&&ties) ctr='BOTH';
   else if(lGenOn&&ties) ctr='L';
   else if(rGenOn&&ties) ctr='R';
   else if(ext) ctr='EXT';
   else if(batTie) ctr='BAT';
-  const lgb = lGenOn?'L':(ties&&liveC(ctr)?ctr:'NONE');
-  const rgb = rGenOn?'R':(ties&&liveC(ctr)?ctr:'NONE');
+  // With both generators online and the ties closed the whole system is one node,
+  // so both generator buses show as PARALLELED, not as their individual colours.
+  const par = lGenOn && rGenOn && ties && !fCTR;
+  const lgb = fLGB ? 'NONE'
+            : lGenOn ? (par?'BOTH':'L')
+            : (lLink&&liveC(ctr)?ctr:'NONE');
+  const rgb = rGenOn ? (par?'BOTH':'R') : (rLink&&liveC(ctr)?ctr:'NONE');
+  // The triple-fed bus is fed from the battery and from each generator bus through
+  // 60 A limiters and isolation diodes. An isolated triple-fed bus means all three
+  // limiters have opened, so no source reaches it.
   let tfb='NONE';
-  if(liveC(lgb)&&liveC(rgb)&&lGenOn&&rGenOn) tfb='BOTH';
+  if(fTFB) tfb='NONE';
+  else if(liveC(lgb)&&liveC(rgb)&&lGenOn&&rGenOn) tfb='BOTH';
   else if(liveC(lgb)) tfb=lgb; else if(liveC(rgb)) tfb=rgb;
   else if(s.bat==='ON') tfb='BAT'; else if(liveC(ctr)) tfb=ctr;
   const rccb = s.batBus==='NORM';
-  const batbus = rccb ? (liveC(ctr)&&ctr!=='BAT'?ctr:'BAT') : 'NONE';
   const gndops = s.batBus==='GND';
-  // Which way is current actually moving? The battery SOURCES the centre bus when
-  // nothing else is online; as soon as a generator or external power is on, the
-  // flow reverses and the battery CHARGES.
+  const batbus = (rccb||gndops) ? (liveC(ctr)&&ctr!=='BAT'?ctr:'BAT') : 'NONE';
+  // The dual-fed bus takes whichever feed is at the higher potential. With the
+  // generators up, the 28 V triple-fed bus reverse-biases the diode from the
+  // 24 V battery bus, so the dual-fed bus is fed from BELOW (see Fig 2-24).
+  // Isolate the triple-fed bus and it reverts to the battery bus feed from ABOVE,
+  // which is exactly what Fig 2-28 shows.
+  const dfb = (liveC(tfb)&&tfb!=='BAT') ? tfb
+            : (rccb ? batbus : (liveC(tfb)?tfb:'NONE'));
+  const stby = liveC(lgb) ? lgb : 'STBY';
+  const batLeg = batTie || rccb || gndops || s.bat==='ON';
   const srcBat = ctr==='BAT';
   const charging = liveC(ctr) && ctr!=='BAT';
-  return {lGenOn,rGenOn,ties,batTie,ext,ctr,lgb,rgb,tfb,batbus,rccb,gndops,test,srcBat,charging,
+  // The battery's own 60 A feed to the triple-fed bus survives a centre bus fault
+  // (Fig 2-29 draws it red all the way down) but not a triple-fed bus fault.
+  const batFeed = s.bat==='ON' && !fTFB;
+  return {lGenOn,rGenOn,ties,batTie,ext,ctr,lgb,rgb,tfb,batbus,rccb,gndops,test,srcBat,charging,batLeg,dfb,stby,hi28,
+          fTFB,fCTR,fLGB,lLink,rLink,par,batFeed,
           startL:s.starter==='L'&&liveC(ctr), startR:s.starter==='R'&&liveC(ctr)};
  },
  cas(s){
+  // CAS wording is taken verbatim from the message boxes in Figs 2-29 to 2-32.
+  // Pro Line Fusion posts "L DC Generator" / "R DC Generator" / "L-R DC Generator"
+  // -- NOT the legacy "Gen Inop" annunciator wording. A dual failure shows the
+  // single red L-R message, not two amber ones (Fig 2-32).
   const c=this.solve(s), m=[];
-  if(s.genTies==='OPEN'||c.test) m.push(['amber','L-R Gen Tie Open']);
-  if(c.test) m.push(['amber','Battery Tie Open']);
+  const lDead=s.lEng==='RUN'&&(s.lGen==='OFF'||c.fLGB), rDead=s.rEng==='RUN'&&s.rGen==='OFF';
+  const bothRun=s.lEng==='RUN'&&s.rEng==='RUN';
+  if(bothRun&&lDead&&rDead) m.push(['red','L-R DC Generator']);
+  else { if(lDead) m.push(['amber','L DC Generator']);
+         if(rDead) m.push(['amber','R DC Generator']); }
+  // Both ties open together on the GEN TIES switch, on the bus sense test, and
+  // automatically below ~28 V after a dual generator failure (Fig 2-32).
+  const bothTiesOpen = s.genTies==='OPEN'||c.test||(bothRun&&lDead&&rDead&&!c.ties);
+  if(bothTiesOpen) m.push(['amber','L-R Gen Tie Open']);
+  else if(c.fLGB) m.push(['amber','L Gen Tie Open']);
+  // A centre bus fault trips the battery bus tie HED; a triple-fed bus fault has
+  // no associated CAS message at all, which is the point of Fig 2-28.
+  if(c.test||c.fCTR) m.push(['amber','Battery Tie Open']);
   if(s.genTies==='MAN'&&!c.lGenOn&&!c.rGenOn) m.push(['cyan','Man Ties Close']);
-  if(s.lEng==='RUN'&&s.lGen==='OFF') m.push(['amber','L Gen Inop']);
-  if(s.rEng==='RUN'&&s.rGen==='OFF') m.push(['amber','R Gen Inop']);
-  if(s.lEng==='RUN'&&s.rEng==='RUN'&&s.lGen==='OFF'&&s.rGen==='OFF') m.push(['red','Dual Gen Failure — load shed']);
   if(c.ext) m.push(['cyan','Ext Pwr']);
   if(s.batBus==='EMER') m.push(['amber','Bat Bus Emer Off']);
   if(s.batBus==='GND') m.push(['cyan','Gnd Ops']);
@@ -218,6 +278,9 @@ const ELEC={
  },
  note(s){
   const c=this.solve(s);
+  if(c.fTFB) return 'Triple-fed bus isolated: all three 60 A limiters have opened. No CAS message accompanies this — find it by the equipment that went quiet and by checking bus voltages. The dual-fed bus is now fed from the battery bus above instead of from below.';
+  if(c.fCTR) return 'Center bus isolated: both 250 A limiters open and the battery bus tie tripped, with the generator ties still closed. Three separate islands — left generator, right generator, battery. Do not operate the landing gear: that closes the battery bus tie and dumps the battery into the fault.';
+  if(c.fLGB) return 'Left generator bus isolated: the left tie opened and the left generator is off. The airplane is on the right generator; the standby display bus has fallen back to its own battery. The paralleling circuit is open, so the loadmeters need not match — just keep each below 100%.';
   if(c.test) return 'Bus sense test in progress: all three tie relays commanded open. Center bus should read 0 V. Hold BUS SENSE to RESET to restore.';
   if(s.starter!=='NONE') return 'Starter engaged on the '+(s.starter==='L'?'left':'right')+' side, drawing from the center bus through the starter relay. Bus tie sensors are disabled while a starter is selected. 30 seconds ON, 5 minutes off.';
   if(c.lGenOn&&c.rGenOn) return 'Both generators online and paralleled through the center bus. Each generator regulates to 28.25 ±0.25 V, 300 A continuous. Triple-fed bus is fed three ways through 60 A limiters and isolation diodes.';
@@ -233,7 +296,7 @@ const ELEC={
   lm:['LOADMETER','Reads generator output as a percentage of the 300 A rating. With the system normal, keep the two generator loads within 10% of each other — a split usually means a GCU or line contactor problem.'],
   amm:['BATTERY AMMETER','Combined with the voltmeter on the overhead light control panel. Reads charge or discharge rate, +60 to −60 A. Battery charge current must be 10 A or less prior to takeoff to guarantee the published 30-minute duration after a dual generator failure.'],
   diode:['ISOLATION DIODE','A one-way check valve for electricity — the triangle points in the direction current may flow. The three diodes feeding the triple-fed bus keep a fault on any one source from back-feeding the other two, which is what makes that bus the most survivable one on the airplane.'],
-  lim:['CURRENT LIMITER','A large slow-blow fuse. 250 A between each generator and its bus tie, 60 A on each triple-fed feed, 20 A from the dual-fed bus. Sized to ride through start transients but open on a genuine fault.'],
+  lim:['CURRENT LIMITER','A large slow-blow fuse. 250 A between each generator and its bus tie, 60 A on each triple-fed feed, 20 A from the dual-fed bus. Sized to ride through start transients but open on a genuine fault. A red ✕ on the tag in this diagram marks a limiter that has opened — that is how a faulted bus is cut loose from its sources.'],
   volt:['VOLTMETER / BUS SELECT','The VOLTMETER BUS SELECT switch lets you read any individual bus. This is how the GEN TIES and BUS SENSE tests are verified — ~28 V on each generator bus with ties open, ~24 V on the centre bus, and 0 V on the centre bus during the bus sense test.'],
   battery:['BATTERY','42 amp-hour sealed lead-acid, in the right wing center section in an air-cooled box. Used for engine starting and as the final redundant source after a dual generator failure. Charge current must be 10 A or less before takeoff to guarantee the published duration.'],
   lsg:['LEFT STARTER/GENERATOR','28 V, 300 A dual-purpose engine-driven unit. Motors the engine for start, then becomes the generator. Regulated output 28.25 ±0.25 V. Self-exciting — uses residual voltage for build-up, so it does not need the battery to generate.'],
@@ -242,16 +305,21 @@ const ELEC={
   rlc:['RIGHT LINE CONTACTOR','Connects the right generator to the RIGHT GEN BUS when the GEN switch is released from RESET to ON.'],
   lgt:['LEFT GEN BUS TIE + HED','Bus tie relay with a Hall effect device that senses current flowing FROM the center bus TO the left generator bus. It signals the tie to open above 275 A — isolating a faulted bus instead of dragging the whole system down.'],
   rgt:['RIGHT GEN BUS TIE + HED','Same function on the right side. Both tie sensors are disabled while a starter is selected, so the very large and very brief start current cannot trip the ties open in the middle of a cross-generator start.'],
+  fault:['BUS FAULT','A short on a bus, drawn with the red jagged symbol the manual uses. The protection that clears it differs by bus: a triple-fed bus fault opens all three 60 A limiters and posts NO CAS message; a centre bus fault opens both 250 A limiters and the battery tie HED while leaving the generator ties closed; a left generator bus fault opens that tie and takes the generator offline. Complete electrical failure is highly unlikely — the multibus design is meant to isolate a fault with minimum equipment loss.'],
   ctr:['CENTER BUS','The hub of the whole system. It ties the two generator buses and the battery together and feeds both starter relays — every engine start draws through here. Centre bus voltage is the quick health check: about 24 V with the ties open, 0 V during the bus sense test, about 28 V normally.'],
   tfb:['TRIPLE-FED BUS','Fed three ways — from the battery and from each generator bus — through 60 A current limiters and isolation diodes. The diodes keep a fault on one source from back-feeding the others.'],
-  batbus:['BATTERY BUS / DUAL-FED BUS','Powered through the RCCB when BAT BUS is NORM. Carries loads that must be alive with the airplane otherwise cold, such as the entry lights.'],
+  batbus:['BATTERY BUS','Powered through the RCCB when the BAT BUS switch is NORM. Carries loads that must be alive with the airplane otherwise cold, such as the entry lights.'],
+  dualfed:['DUAL-FED BUS','Fed two ways, which is where the name comes from: down from the BATTERY BUS through an isolation diode, and UP from the TRIPLE-FED BUS through a 20 A breaker and a second diode. Both diodes point INTO this bus, so it can be fed from either side but can never back-feed either one.'],
+  diode20:['20 A FEED + DIODE','This diode points UP — toward the dual-fed bus. The triple-fed bus can feed the dual-fed bus through it; the dual-fed bus cannot feed the triple-fed bus. That is why in Figure 2-18, with only the battery bus alive, the triple-fed bus stays dark.'],
   rccb:['RCCB','Remote control circuit breaker acting as the battery bus contactor. BAT BUS NORM closes it; EMER OFF opens it and isolates the battery from the battery bus and dual-fed bus.'],
   batrelay:['BATTERY RELAY','Closed by the BAT switch. Applies battery power to the triple-fed bus.'],
   battie:['BATTERY BUS TIE + HED','Closed by the BAT switch, connecting the battery to the center bus. Its HED senses current from the battery toward the center bus and opens above 275 A.'],
   ext:['EXTERNAL POWER','Receptacle and external power relay feed the center bus for ground operations. Battery should remain connected.'],
   lsr:['LEFT STARTER RELAY','Center bus power to the left starter. Energized by the IGNITION AND ENGINE START switch in STARTER ONLY or ON; the generator field sense relay simultaneously inhibits generator operation.'],
   rsr:['RIGHT STARTER RELAY','Center bus power to the right starter, same logic as the left.'],
-  stby:['STBY DISPLAY BATT BUS','Standby display battery bus, fed through a 5 A limiter from the battery bus — keeps the standby display alive.'],
+  stby:['STANDBY DISPLAY BATTERY BUS','Fed from the LEFT GEN BUS through an isolation diode and a 5 A breaker — not from the battery bus. It also has its own dedicated standby battery on the bus, so the standby display stays alive even with the entire main distribution system dead. That is why the manual gives it its own colour in the legend.'],
+  stbyd:['DIODE — STANDBY FEED','Points toward the standby bus. The left generator bus can charge and feed the standby battery bus, but the standby battery can never back-feed the left generator bus.'],
+  stbybat:['STANDBY BATTERY','A dedicated battery on the standby display battery bus, kept charged from the left generator bus. This is the last-ditch source for the standby display after everything else is gone.'],
   lgb:['LEFT GEN BUS','Powered directly by the left generator through its line contactor and a 250 A current limiter.'],
   rgb:['RIGHT GEN BUS','Powered directly by the right generator through its line contactor and a 250 A current limiter.']
  },
@@ -265,6 +333,20 @@ const ELEC={
   const T=(x,y,t,a)=>`<text class="lbl sm" x="${x}" y="${y}" text-anchor="${a||'middle'}">${t}</text>`;
   const lgc=col(c.lgb), rgc=col(c.rgb), cc=col(c.ctr), tc=col(c.tfb), bc=col(c.batbus);
   const on=x=>liveC(x);
+  // Does the left / right generator tie leg actually carry current? Both the tie
+  // relay and its 250 A limiter must be intact -- see solve().
+  const lFlow=c.lLink&&(on(c.lgb)||on(c.ctr)), rFlow=c.rLink&&(on(c.rgb)||on(c.ctr));
+  const lCol=lFlow?(c.lGenOn?lgc:cc):col('NONE'), rCol=rFlow?(c.rGenOn?rgc:cc):col('NONE');
+  // Tie relay contact state. A centre bus fault opens the 250 A limiters, not the
+  // ties -- Fig 2-29 is titled "GEN TIES Closed" -- so the contacts stay shut.
+  const lTieShut=c.ties&&!c.fLGB, rTieShut=c.ties;
+  // A red X beside a limiter tag marks one that has opened. Drawn clear of the tag
+  // rather than across it so the current rating stays readable.
+  const X=(x,y)=>`<path d="M${x-7},${y-6} L${x+7},${y+6} M${x+7},${y-6} L${x-7},${y+6}" `+
+                 `stroke="var(--bat)" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+  // The jagged fault symbol the manual draws across a shorted bus.
+  const BOLT=(x,y)=>`<g class="hot" data-i="fault"><path d="M${x},${y-16} L${x+16},${y-3} L${x+5},${y+1} `+
+                    `L${x+21},${y+16} L${x-1},${y+4} L${x+9},${y} Z" fill="var(--bat)" stroke="none"/></g>`;
   return `<svg viewBox="0 0 1000 720" xmlns="http://www.w3.org/2000/svg">
   ${B('lsg',70,38,120,50,'L STARTER/','GENERATOR')}
   ${B('rsg',810,38,120,50,'R STARTER/','GENERATOR')}
@@ -284,55 +366,70 @@ const ELEC={
   ${W('','M835,88 L835,150 L730,150',c.startR?cc:col('NONE'),c.startR,true)}
   ${B('rsr',646,130,88,40,'R STARTER RLY','+ field sense')}
   ${W('','M646,150 L560,150 L560,230',c.startR?cc:col('NONE'),c.startR,true)}
-  <g class="hot" data-i="lgb">${bus('M55,230 L255,230',c.lgb)}${T(250,220,'LEFT GEN BUS','end')}</g>
-  <g class="hot" data-i="ctr">${bus('M430,230 L570,230',c.ctr)}${T(500,220,'CENTER BUS')}</g>
-  <g class="hot" data-i="rgb">${bus('M745,230 L945,230',c.rgb)}${T(750,220,'RIGHT GEN BUS','start')}</g>
-  ${W('','M255,230 L282,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)),!c.lGenOn)}
+  <g class="hot" data-i="lgb">${bus('M55,230 L255,230',c.lgb)}${T(250,216,'LEFT GEN BUS','end')}</g>
+  <g class="hot" data-i="ctr">${bus('M430,230 L570,230',c.ctr)}${T(500,216,'CENTER BUS')}</g>
+  <g class="hot" data-i="rgb">${bus('M745,230 L945,230',c.rgb)}${T(750,216,'RIGHT GEN BUS','start')}</g>
+  ${W('','M255,230 L282,230',lCol,lFlow,!c.lGenOn)}
   <rect class="tag" x="282" y="221" width="26" height="18"/>${T(295,234,'250')}
-  ${W('','M308,230 L340,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)),!c.lGenOn)}
-  ${B('lgt',340,217,74,26,c.ties?'L TIE ▬':'L TIE ⁄','')}
-  ${W('','M414,230 L430,230',c.ties&&(on(c.lgb)||on(c.ctr))?(c.lGenOn?lgc:cc):col('NONE'),c.ties&&(on(c.lgb)||on(c.ctr)),!c.lGenOn)}
-  ${W('','M570,230 L586,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)),c.rGenOn)}
-  ${B('rgt',586,217,74,26,c.ties?'R TIE ▬':'R TIE ⁄','')}
-  ${W('','M660,230 L692,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)),c.rGenOn)}
+  ${c.fCTR?X(295,207):''}
+  ${W('','M308,230 L340,230',lCol,lFlow,!c.lGenOn)}
+  ${B('lgt',340,215,74,30,'L TIE',lTieShut?'CLOSED':'OPEN')}
+  ${W('','M414,230 L430,230',lCol,lFlow,!c.lGenOn)}
+  ${W('','M570,230 L586,230',rCol,rFlow,c.rGenOn)}
+  ${B('rgt',586,215,74,30,'R TIE',rTieShut?'CLOSED':'OPEN')}
+  ${W('','M660,230 L692,230',rCol,rFlow,c.rGenOn)}
   <rect class="tag" x="692" y="221" width="26" height="18"/>${T(705,234,'250')}
-  ${W('','M718,230 L745,230',c.ties&&(on(c.rgb)||on(c.ctr))?(c.rGenOn?rgc:cc):col('NONE'),c.ties&&(on(c.rgb)||on(c.ctr)),c.rGenOn)}
+  ${c.fCTR?X(705,207):''}
+  ${W('','M718,230 L745,230',rCol,rFlow,c.rGenOn)}
   ${W('','M500,230 L500,286',c.batTie?(on(c.ctr)?cc:col('BAT')):col('NONE'),c.batTie,c.srcBat)}
   ${B('battie',462,286,76,28,'BAT TIE','275 HED')}
-  ${W('','M500,314 L500,352',c.batTie?(on(c.ctr)?cc:col('BAT')):col('NONE'),c.batTie,c.srcBat)}
+  ${W('','M500,314 L500,368',c.batTie?(on(c.ctr)?cc:col('BAT')):(c.fCTR&&s.bat==='ON'?col('BAT'):col('NONE')),c.batTie,c.srcBat)}
   ${B('battery',450,398,100,44,'BATTERY','42 A·h')}${B('amm',450,448,100,24,'AMMETER ±60 A','')}
-  ${W('','M500,352 L500,398',col('BAT'),true,!c.charging)}
-  ${W('','M500,368 L612,368',s.bat==='ON'?(c.charging?cc:col('BAT')):col('NONE'),s.bat==='ON',c.charging)}
+  ${W('','M500,368 L500,398',c.batLeg?(c.charging?cc:col('BAT')):col('NONE'),c.batLeg,!c.charging)}
+  ${W('','M500,368 L624,368',s.bat==='ON'?(c.charging?cc:col('BAT')):col('NONE'),s.bat==='ON',c.charging)}
   ${B('batrelay',624,354,78,28,'BAT RLY','')}
-  ${W('','M702,368 L740,368 L740,560',s.bat==='ON'?(c.charging?cc:col('BAT')):col('NONE'),s.bat==='ON',c.charging)}
-  ${W('','M500,368 L392,368',c.rccb||c.gndops?col('BAT'):col('NONE'),c.rccb||c.gndops)}
+  ${W('','M702,368 L740,368 L740,500',s.bat==='ON'?(c.charging?cc:col('BAT')):col('NONE'),s.bat==='ON',c.charging)}
+  ${W('','M740,500 L740,560',c.batFeed?(c.charging?cc:col('BAT')):col('NONE'),c.batFeed,c.charging)}
+  <!-- Battery node to RCCB. Takes the BATTERY BUS colour, not a hardcoded red: with
+       the generators charging, the manual draws this leg at generator potential
+       (tan in Fig 2-28), and red only when the battery is genuinely the source. -->
+  ${W('','M500,368 L392,368',c.rccb||c.gndops?bc:col('NONE'),c.rccb||c.gndops)}
   ${B('rccb',318,354,74,28,'RCCB','')}
   ${W('','M318,368 L270,368 L270,392',c.rccb||c.gndops?bc:col('NONE'),c.rccb||c.gndops)}
-  <g class="hot" data-i="batbus">${bus('M90,392 L270,392',c.rccb?c.batbus:(c.gndops?'BAT':'NONE'))}${T(196,383,c.gndops?'BAT BUS — GND OPS':'BAT BUS','start')}</g>
+  <g class="hot" data-i="batbus">${bus('M90,392 L270,392',c.rccb?c.batbus:(c.gndops?'BAT':'NONE'))}${T(196,379,'BAT BUS','start')}</g>
   ${W('','M110,392 L110,442',c.rccb?bc:col('NONE'),c.rccb)}
-  <g class="hot" data-i="batbus">${bus('M90,442 L270,442',c.rccb?c.batbus:'NONE')}${T(180,433,'DUAL-FED BUS','start')}</g>
-  ${W('','M150,392 L150,342',c.rccb?col('BAT'):col('NONE'),c.rccb)}
-  <rect class="tag" x="137" y="330" width="26" height="16"/>${T(150,342,'5A')}
-  <g class="hot" data-i="stby">${bus('M90,318 L250,318',c.rccb?'BAT':'NONE')}${T(172,309,'STBY DISP BUS','start')}</g>
+  <g class="hot" data-i="diode"><path class="box" d="M99,408 L121,408 L110,426 Z"/></g>
+  <g class="hot" data-i="dualfed">${bus('M90,442 L270,442',c.dfb)}${T(180,429,'DUAL-FED BUS','start')}</g>
+  ${W('','M210,230 L210,272',liveC(c.lgb)?col(c.lgb):col('NONE'),liveC(c.lgb))}
+  ${W('','M210,272 L210,318',col(c.stby),true)}
+  <g class="hot" data-i="stbyd"><path class="box" d="M199,244 L221,244 L210,262 Z"/></g>
+  ${W('','M210,272 L166,272',col('STBY'),false)}
+  <g class="hot" data-i="stbybat"><rect class="box" x="100" y="258" width="66" height="28" rx="4"/>
+    ${T(133,276,'STBY BATT')}</g>
+  <rect class="tag" x="197" y="290" width="26" height="16"/>${T(210,302,'5A')}
+  <g class="hot" data-i="stby">${bus('M90,318 L250,318',c.stby)}${T(95,305,'STBY DISP BUS','start')}</g>
   ${B('ext',826,354,112,30,'EXT PWR','RECEPTACLE')}
   ${W('','M882,384 L882,424 L774,424',c.ext?col('EXT'):col('NONE'),c.ext)}
   ${B('ext',700,410,74,28,'EPR','')}
   ${W('','M700,424 L664,424 L664,262 L570,262 L570,230',c.ext?col('EXT'):col('NONE'),c.ext)}
-  ${W('','M150,230 L150,540',on(c.lgb)?lgc:col('NONE'),on(c.lgb))}
-  <rect class="tag" x="137" y="470" width="26" height="16"/>${T(150,482,'60')}
+  ${W('','M70,230 L70,540',on(c.lgb)?lgc:col('NONE'),on(c.lgb))}
+  <rect class="tag" x="57" y="470" width="26" height="16"/>${T(70,482,'60')}
   ${W('','M790,230 L790,540',on(c.rgb)?rgc:col('NONE'),on(c.rgb))}
   <rect class="tag" x="777" y="470" width="26" height="16"/>${T(790,482,'60')}
   <rect class="tag" x="727" y="470" width="26" height="16"/>${T(740,482,'60')}
-  ${W('','M300,442 L300,540',c.rccb?bc:col('NONE'),c.rccb)}
-  <rect class="tag" x="287" y="486" width="26" height="16"/>${T(300,498,'20A')}
-  <g class="hot" data-i="diode"><path class="box" d="M138,516 L162,516 L150,538 Z"/></g>
+  ${c.fTFB?X(97,478)+X(714,478)+X(817,478):''}
+  ${W('','M240,442 L240,540',liveC(c.tfb)?col(c.tfb):col('NONE'),liveC(c.tfb),true)}
+  <g class="hot" data-i="diode20"><path class="box" d="M229,474 L251,474 L240,456 Z"/></g>
+  <rect class="tag" x="227" y="486" width="26" height="16"/>${T(240,498,'20A')}
+  <g class="hot" data-i="diode"><path class="box" d="M58,516 L82,516 L70,538 Z"/></g>
   <g class="hot" data-i="diode"><path class="box" d="M728,516 L752,516 L740,538 Z"/></g>
   <g class="hot" data-i="diode"><path class="box" d="M778,516 L802,516 L790,538 Z"/></g>
-  ${T(184,532,'DIODE','start')}${T(722,532,'DIODE','end')}${T(812,532,'DIODE','start')}
-  <g class="hot" data-i="tfb">${bus('M55,560 L945,560',c.tfb)}${T(340,551,'TRIPLE-FED BUS','start')}</g>
-  ${W('','M150,540 L150,560',on(c.lgb)?lgc:col('NONE'),on(c.lgb))}
-  ${W('','M790,540 L790,560',on(c.rgb)?rgc:col('NONE'),on(c.rgb))}
-  ${W('','M300,540 L300,560',c.rccb?bc:col('NONE'),c.rccb)}
+  ${T(96,532,'DIODE','start')}${T(722,532,'DIODE','end')}${T(812,532,'DIODE','start')}
+  <g class="hot" data-i="tfb">${bus('M55,560 L945,560',c.tfb)}${T(340,547,'TRIPLE-FED BUS','start')}</g>
+  ${c.fLGB?BOLT(150,230):''}${c.fCTR?BOLT(440,230):''}${c.fTFB?BOLT(620,560):''}
+  ${W('','M70,540 L70,560',on(c.lgb)&&!c.fTFB?lgc:col('NONE'),on(c.lgb)&&!c.fTFB)}
+  ${W('','M790,540 L790,560',on(c.rgb)&&!c.fTFB?rgc:col('NONE'),on(c.rgb)&&!c.fTFB)}
+  ${W('','M240,540 L240,560',liveC(c.tfb)?col(c.tfb):col('NONE'),liveC(c.tfb),true)}
   ${T(500,614,'ELECTRICAL LOADS')}
   ${T(500,632,'Loads with duplicate functions — left and right landing lights, for example — are split across different buses','middle')}
   ${B('gcu',66,2,128,26,'L GCU','')}${B('gcu',806,2,128,26,'R GCU','')}
@@ -349,7 +446,7 @@ const FUEL={
          ['var(--xfeed)','Fuel crossfeed'],['var(--ret)','Fuel return / motive flow'],
          ['var(--vent)','Fuel vent'],['var(--dead)','No flow']],
  defaults:{lEng:'RUN',rEng:'RUN',lStby:'OFF',rStby:'OFF',lXfer:'AUTO',rXfer:'AUTO',
-           lFw:'OPEN',rFw:'OPEN',xfeed:'OFF',lAux:'FUEL',rAux:'FUEL'},
+           lFw:'OPEN',rFw:'OPEN',xfeed:'OFF',lAux:'FUEL',rAux:'FUEL',lIgn:'OFF',rIgn:'OFF',press:'NORM'},
  controls:[
   {k:'lEng',l:'L ENGINE',o:[['RUN','RUN'],['OFF','OFF']]},
   {k:'rEng',l:'R ENGINE',o:[['RUN','RUN'],['OFF','OFF']]},
@@ -361,7 +458,10 @@ const FUEL={
   {k:'rAux',l:'R AUX TANK',o:[['FUEL','FUEL'],['EMPTY','EMPTY']]},
   {k:'lFw',l:'L F/W VALVE',o:[['OPEN','OPEN'],['CLOSED','CLOSED']]},
   {k:'rFw',l:'R F/W VALVE',o:[['OPEN','OPEN'],['CLOSED','CLOSED']]},
-  {k:'xfeed',l:'CROSSFEED FLOW',o:[['L','◀ TO L'],['OFF','OFF'],['R','TO R ▶']]}
+  {k:'xfeed',l:'CROSSFEED FLOW',o:[['L','◀ TO L'],['OFF','OFF'],['R','TO R ▶']]},
+  {k:'lIgn',l:'L IGNITION',o:[['ON','ON'],['OFF','OFF']]},
+  {k:'rIgn',l:'R IGNITION',o:[['ON','ON'],['OFF','OFF']]},
+  {k:'press',l:'BOOST PRESSURE',o:[['L','L LOW'],['NORM','NORM'],['R','R LOW']]}
  ],
  scenarios:[
   {n:'Normal operation — both engines',s:{lEng:'RUN',rEng:'RUN',lStby:'OFF',rStby:'OFF',lXfer:'AUTO',rXfer:'AUTO',lFw:'OPEN',rFw:'OPEN',xfeed:'OFF',lAux:'FUEL',rAux:'FUEL'},
@@ -376,24 +476,32 @@ const FUEL={
    t:'CROSSFEED FLOW selected toward the engine being fed. The valve opens and the transfer module energizes the standby pump on the SUPPLY side (right) and closes the motive flow valve on the side being crossfed. Cyan Fuel Crossfeed displays. Crossfeed supplies the opposite engine during an engine-out — it does not move fuel between cells.'},
   {n:'Crossfeed — feeding the RIGHT engine',s:{xfeed:'R',lStby:'ON',rStby:'OFF',lXfer:'AUTO',rXfer:'AUTO',rEng:'RUN',lEng:'OFF',lFw:'OPEN',rFw:'OPEN'},
    t:'Mirror image: left standby pump supplies, right engine receives. Note that if BOTH standby pumps run with the crossfeed valve open, no fuel crossfeeds — pressure is equal on both sides of the valve.'},
+  {n:'Ignition ON — transfer inhibited',s:{lIgn:'ON',lEng:'RUN',rEng:'RUN',lXfer:'AUTO',rXfer:'AUTO',lAux:'FUEL',rAux:'FUEL'},
+   t:'Figure 5-10 shows the interlock: with IGNITION ON, the automatic fuel transfer module closes the motive flow valve on that side. The jet pump stops and aux transfer is inhibited until the igniters are off. The right side keeps transferring normally.'},
+  {n:'Low boost pressure — Fuel Press',s:{press:'L',lEng:'RUN',rEng:'RUN',lStby:'OFF',lXfer:'AUTO',rXfer:'AUTO',lAux:'FUEL',rAux:'FUEL'},
+   t:'Fuel boost pressure below 10 psi posts the red Fuel Press warning, and the transfer module removes power from the motive flow valve so it closes — that is deliberate, to stop the jet transfer pump running without adequate supply. Selecting the standby boost pump on that side restores pressure and transfer.'},
   {n:'Firewall valve closed — engine fire drill',s:{lFw:'CLOSED',lEng:'OFF',rEng:'RUN',rFw:'OPEN',xfeed:'OFF'},
    t:'The F/W VALVE PUSH annunciator/pushbutton closes the motorized firewall shutoff valve aft of the engine firewall, blocking all fuel to that engine. CLOSED illuminates steady when the valve is closed.'},
   {n:'No Fuel XFR — abnormal',s:{lXfer:'AUTO',lAux:'FUEL',lStby:'OFF',lEng:'OFF',rEng:'RUN',rXfer:'AUTO',rAux:'FUEL'},
    t:'With fuel in the aux tank but no motive flow — engine not running and standby pump off — pressure downstream of the motive flow valve stays below 6 ±1 psi and the amber No Fuel XFR message displays. Selecting the standby pump ON restores motive flow.'}
  ],
  solve(s){
-  const side=(eng,stby,xf,aux,fw,fed)=>{
+  const side=(eng,stby,xf,aux,fw,fed,ign,lowP)=>{
    const boost = eng==='RUN';
-   const pressure = boost || stby==='ON';
-   const motive = xf!=='OFF' && pressure && aux==='FUEL' && !fed;
+   const pressure = (boost || stby==='ON') && !lowP;
+   // Fig 5-10: the transfer module closes the normally-closed motive flow valve when
+   // IGNITION is ON, when the receiving side is being crossfed, or when boost pressure
+   // falls below 10 psi (red Fuel Press).
+   const inhibit = ign==='ON' || fed || lowP;
+   const motive = xf!=='OFF' && pressure && aux==='FUEL' && !inhibit;
    const transfer = motive;
-   const noXfr = aux==='FUEL' && xf==='AUTO' && !pressure;
+   const noXfr = aux==='FUEL' && xf==='AUTO' && !motive && !inhibit;
    const supply = pressure && fw==='OPEN';
-   return {boost,stby:stby==='ON',pressure,motive,transfer,noXfr,supply,fw:fw==='OPEN'};
+   return {boost,stby:stby==='ON',pressure,motive,transfer,noXfr,supply,fw:fw==='OPEN',ign:ign==='ON',lowP,inhibit};
   };
   const fedL = s.xfeed==='L', fedR = s.xfeed==='R';
-  const L=side(s.lEng,s.lStby,s.lXfer,s.lAux,s.lFw,fedL);
-  const R=side(s.rEng,s.rStby,s.rXfer,s.rAux,s.rFw,fedR);
+  const L=side(s.lEng,s.lStby,s.lXfer,s.lAux,s.lFw,fedL,s.lIgn,s.press==='L');
+  const R=side(s.rEng,s.rStby,s.rXfer,s.rAux,s.rFw,fedR,s.rIgn,s.press==='R');
   const bothPumps = (s.lStby==='ON'&&s.rStby==='ON');
   const xflow = s.xfeed!=='OFF' && !bothPumps &&
     ((s.xfeed==='L' && R.pressure) || (s.xfeed==='R' && L.pressure));
@@ -402,11 +510,15 @@ const FUEL={
  cas(s){
   const c=this.solve(s), m=[];
   if(c.xopen) m.push(['cyan','Fuel Crossfeed']);
+  if(s.press==='L') m.push(['red','L Fuel Press']);
+  if(s.press==='R') m.push(['red','R Fuel Press']);
   if(c.L.noXfr) m.push(['amber','L No Fuel XFR']);
   if(c.R.noXfr) m.push(['amber','R No Fuel XFR']);
   if(s.lFw==='CLOSED') m.push(['amber','L F/W Valve Closed']);
   if(s.rFw==='CLOSED') m.push(['amber','R F/W Valve Closed']);
   if(c.bothPumps&&c.xopen) m.push(['amber','Both stby pumps + crossfeed = no flow']);
+  if(s.lIgn==='ON') m.push(['cyan','L Ignition On — motive flow closed']);
+  if(s.rIgn==='ON') m.push(['cyan','R Ignition On — motive flow closed']);
   if(s.lStby==='ON') m.push(['green','L Stby Pump On']);
   if(s.rStby==='ON') m.push(['green','R Stby Pump On']);
   return m;
@@ -415,7 +527,9 @@ const FUEL={
   const c=this.solve(s);
   if(c.bothPumps&&c.xopen) return 'Both standby pumps are running with the crossfeed valve open — pressure is equal on each side of the valve, so no fuel actually crossfeeds. Shut off the pump on the receiving side.';
   if(c.xopen&&c.xflow) return 'Crossfeeding to the '+(s.xfeed==='L'?'left':'right')+' engine. The standby pump on the supply side is pushing fuel through the crossfeed valve to the opposite nacelle supply line, and the motive flow valve on the receiving side is closed.';
-  if(c.L.noXfr||c.R.noXfr) return 'Fuel is in the auxiliary tank but there is no motive flow — the jet pump needs pressure from the engine-driven boost pump or the standby pump to work. Below 6 ±1 psi downstream of the motive flow valve the No Fuel XFR message posts.';
+  if(s.press!=='NORM') return 'Boost pressure below 10 psi on the '+(s.press==='L'?'left':'right')+' side — red Fuel Press. The automatic fuel transfer module removes power from the motive flow valve, which closes and stops the jet transfer pump. Select the standby pump on that side.';
+  if(c.L.ign||c.R.ign) return 'Ignition ON closes the motive flow valve on that side — an interlock in the automatic fuel transfer module. Aux transfer is inhibited while the igniters are firing.';
+  if(c.L.noXfr||c.R.noXfr) return 'Fuel is in the auxiliary tank but there is no motive flow — the jet pump needs pressure from the engine-driven boost pump or the standby pump to work. Below 6 ±1 psi downstream of the motive flow valve, an 11 ±2 second delay times out and the No Fuel XFR message posts.';
   if(c.L.transfer||c.R.transfer) return 'Aux transfer running. Boost pump output through the open motive flow valve drives the jet pump in the aux tank sump, moving fuel into the nacelle tank. Aux fuel is always burned first. Nacelle overflow returns to the aux tank through the pressure relief valve.';
   if(s.lEng==='RUN'||s.rEng==='RUN') return 'Normal feed. Gravity from the outer wing cells fills the nacelle tank; the engine-driven boost pump delivers 25–30 psi to prevent cavitation of the high-pressure pump. A gravity flow check valve prevents backflow into the wing cells.';
   return 'Both engines shut down. No boost pressure, no motive flow. Turn on a standby pump or start an engine to see the system come alive.';
@@ -425,7 +539,7 @@ const FUEL={
   aux:['AUXILIARY TANK','79.5 gallons. Burned FIRST, automatically, before main tank fuel. Transferred to the nacelle tank by a jet pump in the tank sump.'],
   nac:['NACELLE TANK','54 gallons. The collector tank — everything feeds here, and the engine draws from here. Contains the electric standby boost pump at the bottom and the fuel low level sensor.'],
   jet:['JET TRANSFER PUMP','No moving parts — a venturi. Motive flow from the engine-driven boost pump or standby pump creates the suction that lifts aux fuel into the nacelle tank.'],
-  mfv:['MOTIVE FLOW VALVE','Normally closed. The automatic transfer module opens it when boost pump pressure exists AND the float switch senses aux fuel. A pressure switch actuates at 6 ±1 psi to confirm motive flow. A check valve downstream stops the engine from pulling air when the pump is off.'],
+  mfv:['MOTIVE FLOW VALVE','Normally closed. The automatic fuel transfer module closes it for any of three reasons (Fig 5-10): IGNITION ON, crossfeed selected TO this side, or boost pressure below 10 psi. Otherwise it opens when boost pump pressure exists AND the float switch senses aux fuel. A pressure switch actuates at 6 ±1 psi to confirm motive flow. A check valve downstream stops the engine from pulling air when the pump is off.'],
   fw:['FIREWALL SHUTOFF VALVE','Normally open, motorized, immediately aft of the engine firewall. Closed by the F/W VALVE PUSH annunciator/pushbutton on the glareshield.'],
   edb:['ENGINE-DRIVEN BOOST PUMP','Driven by the engine accessory section. Delivers 25–30 psi to prevent cavitation of the high-pressure pump and supplies motive flow for the jet transfer pump whenever N1 is turning.'],
   stby:['STANDBY BOOST PUMP','Electric, in the bottom of the nacelle tank, powered from the triple-fed bus through lever-lock STANDBY PUMP switches. Required above 20,000 ft and for crossfeed when using avgas.'],
@@ -476,7 +590,7 @@ const FUEL={
    ${F(`M${cx(670)},200 L${cx(706)},200`, eng?FP:D, eng)}
    ${box('fcu',706,178,96,44,'HP PUMP','+ FCU')}
    ${F(`M${cx(802)},200 L${cx(852)},200`, eng?RT:D, eng)}
-   ${T(cx(880),195,'nozzles')}
+   ${box('fcu',852,182,96,36,'FUEL','NOZZLES')}
    ${T(cx(560),150, k==='L'?'LEFT ENGINE':'RIGHT ENGINE','lbl')}
    ${F(`M${cx(120)},270 L${cx(70)},270 L${cx(70)},520`, c.xflow?XF:D, c.xflow, s.xfeed===k)}`;
   };
@@ -498,13 +612,13 @@ const FUEL={
 const PNEU={
  id:'pneu', label:'Pneumatics',
  legend:[['var(--hp)','High-pressure bleed air (P3)'],['var(--reg)','Regulated bleed air (18 psi)'],
-         ['var(--vac)','Vacuum'],['var(--dead)','No flow']],
+         ['var(--vac)','Vacuum'],['var(--envir)','Environmental bleed air'],['var(--dead)','No flow']],
  defaults:{lEng:'RUN',rEng:'RUN',lBleed:'OPEN',rBleed:'OPEN',wow:'AIR',defog:'OFF',brakeDeice:'OFF',surfDeice:'OFF',leak:'NONE'},
  controls:[
   {k:'lEng',l:'L ENGINE',o:[['RUN','RUN'],['OFF','OFF']]},
   {k:'rEng',l:'R ENGINE',o:[['RUN','RUN'],['OFF','OFF']]},
-  {k:'lBleed',l:'L BLEED AIR',o:[['OPEN','OPEN'],['CLOSED','ENVIR OFF']]},
-  {k:'rBleed',l:'R BLEED AIR',o:[['OPEN','OPEN'],['CLOSED','ENVIR OFF']]},
+  {k:'lBleed',l:'L BLEED AIR',o:[['OPEN','OPEN'],['ENVIR','ENVIR OFF'],['BOTH','PNEU & ENVIR']]},
+  {k:'rBleed',l:'R BLEED AIR',o:[['OPEN','OPEN'],['ENVIR','ENVIR OFF'],['BOTH','PNEU & ENVIR']]},
   {k:'wow',l:'SQUAT SWITCH',o:[['GND','GROUND'],['AIR','IN AIR']]},
   {k:'defog',l:'WINDOW DEFOG',o:[['ON','ON'],['OFF','OFF']]},
   {k:'brakeDeice',l:'BRAKE DEICE',o:[['ON','ON'],['OFF','OFF']]},
@@ -523,23 +637,31 @@ const PNEU={
   {n:'Brake deice',s:{brakeDeice:'ON',lEng:'RUN',rEng:'RUN',wow:'AIR'},
    t:'Brake deice uses UNREGULATED P3 air — it is tapped upstream of the 18 psi regulator, on the hot side. The normally-closed brake deice valve on each side opens to blow hot bleed air over the same-side wheel brake.'},
   {n:'On the ground — squat switch made',s:{wow:'GND',lEng:'RUN',rEng:'RUN'},
-   t:'The left squat switch closes the normally-open door seal valve path and the right squat switch controls the flight hourmeter, which only runs in the air. The airstair door seal is inflated through a 4 psi regulator.'},
+   t:'On the ground both squat switches are made. The door seal valve is normally open but is CLOSED ON GROUND by the left squat switch, so the airstair door seal deflates — it only inflates in the air, through the 4 psi regulator. The right squat switch stops the flight hourmeter. Switch the squat switch to IN AIR and watch both come alive.'},
   {n:'Window defog',s:{defog:'ON',lEng:'RUN',rEng:'RUN',wow:'AIR'},
    t:'The WINDOW DEFOG switch routes regulated air through the window defogging regulator to the cabin and cockpit side windows.'},
   {n:'Ruptured bleed-air line — LEFT',s:{leak:'L',lEng:'RUN',rEng:'RUN',lBleed:'OPEN',rBleed:'OPEN',wow:'AIR'},
    t:'EVA plastic tubes run alongside the bleed-air lines, pressurized to 18 psi from the manifold. Heat from a ruptured line melts the tube, pressure drops, and the pressure switch under the cockpit floorboard triggers the warning. Left and right warning systems are independent — a failure on one side does not affect the other. Close the affected bleed air valve.'},
-  {n:'Both bleed valves closed',s:{lBleed:'CLOSED',rBleed:'CLOSED',lEng:'RUN',rEng:'RUN'},
+  {n:'ENVIR OFF — pneumatics still alive',s:{lBleed:'ENVIR',rBleed:'ENVIR',lEng:'RUN',rEng:'RUN',wow:'AIR'},
+   t:'A point students get wrong: ENVIR OFF closes the ENVIRONMENTAL flow control valves only. The pneumatic air valves stay OPEN, so deice, brake deice, door seal, defog, hourmeter, hydraulic fill can pressure and the vacuum system all keep working. You have only shut off cabin heat and pressurization bleed.'},
+  {n:'PNEU & ENVIR OFF — everything closed',s:{lBleed:'BOTH',rBleed:'BOTH',lEng:'RUN',rEng:'RUN'},
    t:'With both firewall shutoff valves closed there is no pneumatic pressure and no vacuum. Everything downstream is lost: deice, brake deice, door seal, defog, hydraulic fill can pressure, pressurization control and the hourmeter.'}
  ],
  solve(s){
-  const l = s.lEng==='RUN' && s.lBleed==='OPEN' && s.leak!=='L';
-  const r = s.rEng==='RUN' && s.rBleed==='OPEN' && s.leak!=='R';
+  // Three switch positions (manual, Controls and Indications):
+  //   OPEN            – environmental flow control valve AND pneumatic air valve open
+  //   ENVIR OFF       – environmental closes, PNEUMATIC AIR VALVE STAYS OPEN
+  //   PNEU & ENVIR OFF– both closed
+  const l = s.lEng==='RUN' && s.lBleed!=='BOTH' && s.leak!=='L';
+  const r = s.rEng==='RUN' && s.rBleed!=='BOTH' && s.leak!=='R';
+  const lEnv = s.lEng==='RUN' && s.lBleed==='OPEN' && s.leak!=='L';
+  const rEnv = s.rEng==='RUN' && s.rBleed==='OPEN' && s.leak!=='R';
   const hp = l||r;
   const reg = hp;
   const vac = reg;
-  return {l,r,hp,reg,vac,
+  return {l,r,lEnv,rEnv,hp,reg,vac,
     leakL:s.leak==='L'&&s.lEng==='RUN', leakR:s.leak==='R'&&s.rEng==='RUN',
-    hour: reg && s.wow==='AIR', seal: reg && s.wow==='GND',
+    hour: reg && s.wow==='AIR', seal: reg && s.wow==='AIR',   // NO valve is CLOSED ON GROUND — the seal inflates airborne
     defog: reg && s.defog==='ON', brake: hp && s.brakeDeice==='ON',
     boots: reg && s.surfDeice==='ON', hold: vac && s.surfDeice!=='ON'};
  },
@@ -550,8 +672,10 @@ const PNEU={
   if(!c.hp) m.push(['amber','No Pneumatic Pressure']);
   else m.push(['green','Pneumatic ~18 psi']);
   if(c.vac) m.push(['green','Vacuum 4.3–5.9 inHg']); else m.push(['amber','No Vacuum']);
-  if(s.lBleed==='CLOSED') m.push(['cyan','L Bleed Air Closed']);
-  if(s.rBleed==='CLOSED') m.push(['cyan','R Bleed Air Closed']);
+  if(s.lBleed==='ENVIR') m.push(['cyan','L Envir Off — pneumatic still open']);
+  if(s.rBleed==='ENVIR') m.push(['cyan','R Envir Off — pneumatic still open']);
+  if(s.lBleed==='BOTH') m.push(['amber','L Pneu & Envir Off']);
+  if(s.rBleed==='BOTH') m.push(['amber','R Pneu & Envir Off']);
   if(c.brake) m.push(['cyan','Brake Deice On']);
   if(c.boots) m.push(['cyan','Surface Deice Cycle']);
   if(c.hour) m.push(['green','Hourmeter Running']);
@@ -568,7 +692,8 @@ const PNEU={
  info:{
   lp3:['LEFT P3 BLEED AIR','Tapped from the fourth stage of the left compressor: 90–120 psi, up to about 700°F at the tap, cooling to roughly 70°F above ambient in the wing.'],
   rp3:['RIGHT P3 BLEED AIR','Same tap on the right engine. Bleed air from each engine divides into environmental air (cabin warming and pressurization) and pneumatic air (all other airframe needs).'],
-  pav:['PNEUMATIC AIR VALVE (NO)','Normally-open firewall-mounted shutoff valve. Closing it with the BLEED AIR VALVES switch isolates that engine from the pneumatic system.'],
+  pav:['BLEED-AIR SHUTOFF VALVES','There are TWO normally-open valves per side at the firewall — an ENVIRONMENTAL flow control valve and a PNEUMATIC air valve — and one three-position switch drives both. OPEN: both open. ENVIR OFF: environmental closes, pneumatic stays open. PNEU & ENVIR OFF: both close and that side is fully isolated.'],
+  envir:['ENVIRONMENTAL BLEED AIR','The half of the P3 flow that warms and pressurizes the cabin. It is shut by the ENVIR OFF position of the BLEED AIR VALVES switch, independently of the pneumatic side.'],
   cv:['CHECK VALVES','Prevent bleed air from one engine back-feeding the other side — this is why the system works normally on a single engine.'],
   reg18:['18 PSI PRESSURE REGULATOR','Most pneumatic air is regulated to 18 psi here. Anything upstream of this regulator is on the hot, unregulated side — that is where brake deice is tapped.'],
   ej:['EJECTOR','A simple venturi. Regulated air blowing through it exhausts overboard and creates the vacuum. 15 inHg at sea level down to 6 inHg at 31,000 ft.'],
@@ -576,7 +701,7 @@ const PNEU={
   ddv:['DEICE DISTRIBUTOR VALVE','Switches the boots between regulated pressure (inflate) and vacuum (deflate and hold flat).'],
   eva:['BLEED-AIR WARNING (EVA TUBES)','Ethylene vinyl acetate tubes run alongside the bleed-air lines, pressurized to 18 psi from the manifold. A hot leak melts the tube, pressure drops, and a pressure switch under the cockpit floorboard fires the warning. Left and right systems are fully independent.'],
   hour:['FLIGHT HOURMETER','Pneumatically driven through the right squat switch, so it only accumulates time in the air.'],
-  seal:['AIRSTAIR DOOR SEAL','Inflated through a 4 psi regulator. The valve in the line is normally open and closes on the ground via the left squat switch.'],
+  seal:['AIRSTAIR DOOR SEAL','Inflated through a 4 psi regulator, and only in flight. The valve in the line is normally open but is closed on the ground by the left squat switch, so the seal is deflated whenever there is weight on wheels.'],
   fill:['HYDRAULIC FILL CAN','Pneumatic pressure pressurizes the landing gear hydraulic fill can. After shutdown that pressure bleeds off.'],
   defog:['WINDOW DEFOGGING','Regulated air through the defogging regulator to the cabin and cockpit side windows.'],
   bd:['BRAKE DEICE VALVE (NC)','Normally closed, and fed with UNREGULATED P3 air from upstream of the 18 psi regulator. Opens to warm the same-side wheel brake.'],
@@ -596,11 +721,19 @@ const PNEU={
    <g class="hot" data-i="lp3"><rect class="box" x="40" y="540" width="120" height="40" rx="5"/>${T(100,565,'LEFT P3 AIR','middle','lbl')}</g>
    <g class="hot" data-i="rp3"><rect class="box" x="1020" y="540" width="120" height="40" rx="5"/>${T(1080,565,'RIGHT P3 AIR','middle','lbl')}</g>
    ${P('M160,560 L216,560',c.l?HP:D,c.l)}
+   ${P('M190,560 L190,506',c.lEnv?'var(--envir)':D,c.lEnv)}
+   <g class="hot" data-i="envir"><rect class="box" x="150" y="478" width="80" height="28" rx="4"/>${T(190,496,c.lEnv?'L ENV ▬':'L ENV ✕')}</g>
+   ${P('M190,478 L190,452',c.lEnv?'var(--envir)':D,c.lEnv)}
+   <g class="hot" data-i="envir"><rect class="box" x="128" y="416" width="124" height="36" rx="5"/>${T(190,434,'ENVIRONMENTAL','middle','lbl')}${T(190,448,'cabin heat + press')}</g>
    <g class="hot" data-i="pav"><rect class="box" x="216" y="546" width="70" height="28" rx="4"/>${T(251,564,s.lBleed==='OPEN'?'L PAV ▬':'L PAV ✕')}</g>
    ${P('M286,560 L352,560',c.l?HP:D,c.l)}
    <g class="hot" data-i="cv"><rect class="box" x="352" y="547" width="56" height="26" rx="4"/>${T(380,564,'CV ▶')}</g>
    ${P('M408,560 L590,560',c.l?HP:D,c.l)}
    ${P('M1020,560 L964,560',c.r?HP:D,c.r)}
+   ${P('M990,560 L990,506',c.rEnv?'var(--envir)':D,c.rEnv)}
+   <g class="hot" data-i="envir"><rect class="box" x="950" y="478" width="80" height="28" rx="4"/>${T(990,496,c.rEnv?'R ENV ▬':'R ENV ✕')}</g>
+   ${P('M990,478 L990,452',c.rEnv?'var(--envir)':D,c.rEnv)}
+   <g class="hot" data-i="envir"><rect class="box" x="928" y="416" width="124" height="36" rx="5"/>${T(990,434,'ENVIRONMENTAL','middle','lbl')}${T(990,448,'cabin heat + press')}</g>
    <g class="hot" data-i="pav"><rect class="box" x="894" y="546" width="70" height="28" rx="4"/>${T(929,564,s.rBleed==='OPEN'?'R PAV ▬':'R PAV ✕')}</g>
    ${P('M894,560 L828,560',c.r?HP:D,c.r)}
    <g class="hot" data-i="cv"><rect class="box" x="772" y="547" width="56" height="26" rx="4"/>${T(800,564,'◀ CV')}</g>
@@ -612,7 +745,7 @@ const PNEU={
    ${P('M918,574 L918,608',c.brake?HP:D,c.brake)}
    ${T(590,600,'unregulated P3 tapped upstream of the regulator for brake deice','middle')}
    <g class="hot" data-i="reg18"><rect class="box" x="524" y="434" width="132" height="36" rx="5"/>${T(590,457,'18 PSI REGULATOR','middle','lbl')}</g>
-   ${P('M590,434 L590,300',rgc,c.reg)}
+   ${P('M590,434 L590,186',rgc,c.reg)}
    <g class="hot" data-i="defog"><rect class="box" x="330" y="400" width="130" height="30" rx="4"/>${T(395,420,'WINDOW DEFOG')}</g>
    ${P('M524,452 L460,452 L460,430',c.defog?RG:D,c.defog)}
    <g class="hot" data-i="seal"><rect class="box" x="150" y="330" width="140" height="32" rx="4"/>${T(220,350,'DOOR SEAL 4 PSI')}</g>
@@ -625,12 +758,10 @@ const PNEU={
    <g class="hot" data-i="ddv"><rect class="box" x="700" y="248" width="150" height="40" rx="5"/>${T(775,266,'DEICE DISTRIBUTOR','middle','lbl')}${T(775,281,'VALVE')}</g>
    ${P('M590,268 L700,268',c.reg?RG:D,c.reg)}
    ${P('M850,268 L960,268',c.boots?RG:(c.hold?VC:D),c.boots||c.hold)}
-   ${T(1010,266,'DEICE BOOTS','middle','lbl')}
-   ${T(1010,282,c.boots?'inflating':(c.hold?'vacuum hold-down':'no air'),'middle')}
+   ${B('ddv',960,248,150,40,'DEICE BOOTS',c.boots?'inflating':(c.hold?'vacuum hold-down':'no air'))}
    <g class="hot" data-i="ej"><rect class="box" x="524" y="150" width="132" height="36" rx="5"/>${T(590,173,'EJECTOR','middle','lbl')}</g>
-   ${P('M590,224 L590,186',rgc,c.reg)}
-   ${P('M656,168 L760,168',c.reg?RG:D,c.reg)}
-   ${T(830,150,'EXHAUST OVERBOARD','middle')}
+      ${P('M656,168 L760,168',c.reg?RG:D,c.reg)}
+   ${B('ej',760,154,164,28,'EXHAUST OVERBOARD','')}
    ${P('M590,150 L590,96',vcc,c.vac)}
    <g class="hot" data-i="vreg"><rect class="box" x="514" y="64" width="152" height="32" rx="4"/>${T(590,84,'VACUUM REGULATOR')}</g>
    ${P('M666,80 L775,80 L775,248',c.vac?VC:D,c.vac)}
@@ -724,9 +855,10 @@ const GEAR={
   squat:['SAFETY SQUAT SWITCHES','Prevent gear retraction with weight on wheels and control several other systems. Also drive the landing gear warning horn logic.'],
   dl:['DOWNLOCKS','Three mechanical downlocks, each with a switch that interrupts power to the power pack control circuit when that gear is down and locked. All three open = pump motor off.'],
   fill:['PNEUMATIC FILL CAN','Pneumatic pressure from the bleed-air system pressurizes the landing gear hydraulic fill can. See the Pneumatics page.'],
-  mc:['BRAKE MASTER CYLINDERS','Rudder-pedal actuated, feeding four hydraulically operated main-wheel brake assemblies. Fluid comes from a reservoir in the nose avionics compartment — MIL-H-5606, checked with a dipstick.'],
-  pb:['PARKING BRAKE','Traps pressure in the brake lines after the pedals are depressed.'],
-  bda:['BRAKE ASSEMBLIES','Four main-wheel assemblies with segmented rotors. Wear is measured against a placarded limit; brake deice is available for the same-side wheel.']
+  mc:['MASTER CYLINDERS','Four of them — a pair on the pilot pedals and a pair on the copilot pedals (Fig 14-25). Supplied from the brake reservoir at the forward pressure bulkhead. MIL-H-5606, checked with a dipstick.'],
+  res2:['BRAKE RESERVOIR','At the forward pressure bulkhead, reached through the nose avionics compartment door. Completely separate from the landing gear hydraulic supply — brake servicing is essentially just keeping this level right.'],
+  pb:['PARKING BRAKE','TWO valves — left and right — downstream of the master cylinders. Depress the pedals, then set the parking brake to trap pressure in the lines to the wheel cylinders.'],
+  bda:['WHEEL CYLINDERS / BRAKES','Left and right wheel cylinders driving four main-wheel assemblies with segmented rotors. Three automatic brake adjusters in each piston housing maintain clearance and compensate for lining wear — they cut drag but give a softer pedal with more travel. Wear is measured against a placarded limit; brake deice is available for the same-side wheel.']
  },
  svg(s){
   const c=this.solve(s);
@@ -744,7 +876,7 @@ const GEAR={
      <line x1="0" y1="0" x2="0" y2="${gearY}" stroke="${c.gearDown?'#4ade80':(c.gearUp?'#8b98a9':'#ffc733')}" stroke-width="6" stroke-linecap="round"/>
      <circle cx="0" cy="${gearY+10}" r="10" fill="none" stroke="${c.gearDown?'#4ade80':(c.gearUp?'#8b98a9':'#ffc733')}" stroke-width="4"/>
      ${T(0,gearY+34,label,'middle')}</g>`;
-  return `<svg viewBox="0 0 1180 790" xmlns="http://www.w3.org/2000/svg">
+  return `<svg viewBox="0 0 1180 800" xmlns="http://www.w3.org/2000/svg">
    ${T(590,24,'HYDRAULIC LANDING GEAR — electrically powered, hydraulically actuated','middle','lbl')}
    ${B('hand',40,64,170,42,'ALT EXT PUMP',c.manual?'PUMPING':'stowed')}
    ${B('res',40,120,170,42,'SECONDARY RES','manual extension only')}
@@ -777,17 +909,23 @@ const GEAR={
      ${T(525,577,c.gearDown?'3 DOWNLOCKS MADE — control circuit interrupted':'downlock switches open')}</g>
    <g class="hot" data-i="squat"><rect class="box" x="40" y="556" width="240" height="34" rx="5"/>
      ${T(160,577,'SQUAT SWITCH — '+(s.wow==='GND'?'ON GROUND':'IN AIR'))}</g>
-   <rect x="700" y="620" width="450" height="150" rx="8" fill="none" stroke="#2b3444" stroke-dasharray="5 5"/>
-   ${T(925,642,'BRAKES — SEPARATE HYDRAULIC SYSTEM','middle','lbl')}
-   <g class="hot" data-i="mc"><rect class="box" x="730" y="654" width="390" height="30" rx="5"/>
-     ${T(925,674,'MASTER CYLINDERS (rudder pedals)')}</g>
-   <g class="hot" data-i="pb"><rect class="box" x="730" y="696" width="390" height="28" rx="4"/>
-     ${T(925,715,'PARKING BRAKE '+(s.park==='ON'?'SET':'OFF'))}</g>
-   ${P('M925,684 L925,696',c.braking?'#e03131':D,c.braking)}
-   ${P('M925,724 L925,736',c.braking?'#e03131':D,c.braking)}
-   <g class="hot" data-i="bda"><rect class="box" x="730" y="736" width="390" height="30" rx="4"/>
-     ${T(925,756,(c.braking?'4 MAIN-WHEEL BRAKES APPLIED':'brakes released')+(s.deice==='ON'?' · DEICE ON':''))}</g>
-   ${T(360,700,'Brakes have their own reservoir and','middle')}${T(360,718,'master cylinders — not the power pack','middle')}
+   <rect x="640" y="600" width="512" height="182" rx="8" fill="none" stroke="#2b3444" stroke-dasharray="5 5"/>
+   ${T(896,620,'BRAKES — SEPARATE HYDRAULIC SYSTEM (Fig 14-25)','middle','lbl')}
+   ${B('res2',658,632,152,30,'RESERVOIR','fwd press bulkhead')}
+   <g class="hot" data-i="mc"><rect class="box" x="828" y="632" width="146" height="30" rx="4"/>${T(901,652,'PILOT MASTERS')}</g>
+   <g class="hot" data-i="mc"><rect class="box" x="988" y="632" width="152" height="30" rx="4"/>${T(1064,652,'COPILOT MASTERS')}</g>
+   ${P('M810,647 L828,647','var(--extd)',false)}
+   ${P('M974,647 L988,647','var(--extd)',false)}
+   <g class="hot" data-i="pb"><rect class="box" x="828" y="684" width="146" height="28" rx="4"/>${T(901,702,'LH PARK '+(s.park==='ON'?'SET':'OFF'))}</g>
+   <g class="hot" data-i="pb"><rect class="box" x="988" y="684" width="152" height="28" rx="4"/>${T(1064,702,'RH PARK '+(s.park==='ON'?'SET':'OFF'))}</g>
+   ${P('M901,662 L901,684',c.braking?'#e03131':D,c.braking)}
+   ${P('M1064,662 L1064,684',c.braking?'#e03131':D,c.braking)}
+   ${P('M901,712 L901,736',c.braking?'#e03131':D,c.braking)}
+   ${P('M1064,712 L1064,736',c.braking?'#e03131':D,c.braking)}
+   <g class="hot" data-i="bda"><rect class="box" x="828" y="736" width="146" height="32" rx="4"/>${T(901,756,c.braking?'LH WHEEL — APPLIED':'LH wheel cyl')}</g>
+   <g class="hot" data-i="bda"><rect class="box" x="988" y="736" width="152" height="32" rx="4"/>${T(1064,756,c.braking?'RH WHEEL — APPLIED':'RH wheel cyl')}</g>
+   ${s.deice==='ON'?`${T(896,778,'brake deice — unregulated P3 air','middle')}`:''}
+   ${T(330,662,'Brakes have their own reservoir and master cylinders —','middle')}${T(330,680,'nothing to do with the gear power pack','middle')}
    ${c.warn?`<g><rect class="tag" x="410" y="300" width="230" height="26" style="stroke:var(--bat)" class="blink"/>${T(525,318,'GEAR WARNING HORN','middle','lbl')}</g>`:''}
   </svg>`;
  }
@@ -848,7 +986,15 @@ function drawCas(){
 function addSMIL(svg){
  return svg.replace(/<path([^>]*class="[^"]*\bflow\b[^"]*"[^>]*?)\s*\/>/g,(m,a)=>{
   const rev=/\brev\b/.test(a), dur=/\bslow\b/.test(a)?'1.8s':'1s';
-  return `<path${a}><animate attributeName="stroke-dashoffset" values="${rev?'0;30':'0;-30'}" `+
+  // Draw the conductor SOLID at full colour, then run a bright highlight along it.
+  // Dashing the conductor itself left dark bands that read as breaks in the wire,
+  // especially on short runs. This way the line is never broken — the motion is
+  // a travelling glow instead of a gap.
+  const solid=a.replace(/class="([^"]*)"/,(mm,cls)=>
+    'class="'+cls.replace(/\b(flow|rev|slow)\b/g,'').replace(/\s+/g,' ').trim()+'"');
+  const glow=a.replace(/stroke="[^"]*"/,'stroke="#ffffff"');
+  return `<path${solid}/><path${glow} opacity="0.45" stroke-linecap="butt">`+
+         `<animate attributeName="stroke-dashoffset" values="${rev?'0;30':'0;-30'}" `+
          `dur="${dur}" repeatCount="indefinite"/></path>`;
  });
 }
